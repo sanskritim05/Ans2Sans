@@ -15,8 +15,6 @@ import type { Mode, Place } from "@/lib/types";
 import { getTripWeather } from "./weather";
 
 export const SERVICE_STATUS = {
-  itinerary:
-    "Smart planner: groups nearby stops, respects opening hours, dodges rain and peak crowds",
   weather: "Live forecast within 16 days; further out, last year's weather on the same dates",
   routes: "Walking & driving routes from OpenStreetMap; transit times are estimates",
   prices: "Prices are typical estimates. Check before you go",
@@ -54,7 +52,7 @@ export const routeService = {
   },
   directionsUrl(to: Place, mode: Mode = "walk", from?: Place) {
     const travelmode = mode === "walk" ? "walking" : mode === "drive" ? "driving" : "transit";
-    const origin = from ? `&origin=${from.lat},${from.lng}` : "";
+    const origin = from ? `&origin=${from.lat},${from.lng}` : "&dir_action=navigate";
     return `https://www.google.com/maps/dir/?api=1${origin}&destination=${to.lat},${to.lng}&travelmode=${travelmode}`;
   },
 };

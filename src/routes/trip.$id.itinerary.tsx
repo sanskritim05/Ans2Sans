@@ -1,14 +1,24 @@
+import { FilmingBoard } from "@/components/app/FilmingBoard";
+import { DayMap } from "@/components/app/DayMap";
+import { PopupBoard } from "@/components/app/PopupBoard";
+import { nearNYC } from "@/services/place-search";
+import { AddByAddress } from "@/components/app/AddByAddress";
+import { VenueStatus } from "@/components/app/VenueResults";
+import { useVenues } from "@/lib/use-venues";
+import { asPlace, matchesPlace } from "@/services/place-search";
+import { temperatureRange } from "@/lib/temperature";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   CalendarHeart,
   CheckCircle2,
+  ChevronRight,
   CloudRain,
-  Map,
   PencilLine,
   Plus,
   RefreshCw,
+  Trash2,
   Umbrella,
   Users,
   Wallet,
@@ -17,12 +27,12 @@ import {
 import { toast } from "sonner";
 import { PlaceRow } from "@/components/app/cards";
 import { Timeline } from "@/components/app/Timeline";
-import { WeatherChip } from "@/components/app/Weather";
+import { CurrentWeather, WeatherChip } from "@/components/app/Weather";
 import { Burst } from "@/components/app/whimsy";
 import {
   EmptyState,
-  EstimateNote,
   Modal,
+  inputCls,
   Page,
   PageHeader,
   Tag,
@@ -31,27 +41,41 @@ import {
 } from "@/components/app/ui";
 import { getCity, getPlace } from "@/data/registry";
 import { estimateBudget, total } from "@/lib/budget";
-import { addDays, formatRange, fmtDuration, weekday, formatShort } from "@/lib/dates";
+import { addDays, formatRange, fmtTime, fmtDuration, weekday, formatShort } from "@/lib/dates";
 import { useCityPlaces, useTripWeather } from "@/lib/hooks";
 import { generateItinerary, isIndoor, layoutDay, replanDay } from "@/lib/itinerary";
+import { removeDay } from "@/lib/remove-day";
 import { useApp } from "@/lib/store";
-import type { Activity } from "@/lib/types";
+import type { Activity, Place } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { SERVICE_STATUS, itineraryService } from "@/services";
+import { itineraryService } from "@/services";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/trip/$id/itinerary")({
+  validateSearch: (search: Record<string, unknown>): { day?: number } =>
+    typeof search["day"] === "number" && Number.isSafeInteger(search["day"]) && search["day"] >= 0
+      ? { day: search["day"] }
+      : {},
   head: () => seo("Itinerary", "Your day-by-day travel plan."),
   component: Itinerary,
 });
 
+const detailButton =
+  "tap flex min-w-0 flex-col gap-1 rounded-2xl px-3 py-3 text-sm hover:shadow-soft focus-visible:ring-2 focus-visible:ring-ring sm:px-4";
+
 function Itinerary() {
   const { id } = Route.useParams();
-  const { getTrip, updateTrip, notify, today } = useApp();
+  const { savePlaces, state, getTrip, updateTrip, notify, today } = useApp();
   const trip = getTrip(id);
-  const [dayIdx, setDayIdx] = useState(0);
+  const { day: initialDay } = Route.useSearch();
+  const [selectedDay, setDayIdx] = useState(initialDay ?? 0);
+  const navigate = Route.useNavigate();
+  const [removingDate, setRemovingDate] = useState<string | null>(null);
   const [editing, setEditing] = useState<Activity | null>(null);
   const [adding, setAdding] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const city = getCity(trip?.cityId);
+  const venues = useVenues(adding && city ? placeQuery : "", city);
   const [busy, setBusy] = useState(false);
   const [burst, setBurst] = useState(0);
   const { places: cityPlaces } = useCityPlaces(trip?.cityId, trip);
@@ -62,8 +86,25 @@ function Itinerary() {
         <PageHeader title="Trip not found" />
       </Page>
     );
-  const city = getCity(trip.cityId);
-  const day = trip.days[Math.min(dayIdx, trip.days.length - 1)];
+
+  const dayIdx = Math.min(selectedDay, Math.max(0, trip.days.length - 1));
+  const day = trip.days[dayIdx];
+  const preview =
+    removingDate && removingDate === day?.date && trip.days.length > 1
+      ? removeDay(trip, removingDate, getPlace)
+      : null;
+  const displaced =
+    preview?.unscheduled.filter(
+      (u) => !trip.unscheduled.some((old) => old.placeId === u.placeId),
+    ) ?? [];
+  const confirmRemoval = () => {
+    if (!preview || !removingDate) return;
+    updateTrip(id, (t) => removeDay(t, removingDate, getPlace));
+    setDayIdx(Math.min(dayIdx, preview.days.length - 1));
+    setRemovingDate(null);
+    toast.success(`Day ${dayIdx + 1} removed from the plan`);
+  };
+  const startHour = day?.startHour ?? trip.startHour;
   const dayWeather = day ? weather[day.date] : undefined;
   const priorityIds = new Set(
     trip.places
@@ -73,7 +114,9 @@ function Itinerary() {
   const estTotal = total(estimateBudget(trip));
   const over = trip.budget > 0 && estTotal > trip.budget;
   const scheduled = new Set(trip.days.flatMap((d) => d.activities.map((a) => a.placeId)));
-  const addable = cityPlaces.filter((p) => !scheduled.has(p.id));
+  const addable = cityPlaces.filter(
+    (p) => !scheduled.has(p.id) && (!p.eventDate || p.eventDate === day?.date),
+  );
   const outdoorToday =
     day?.activities.filter(
       (a) =>
@@ -83,21 +126,66 @@ function Itinerary() {
         !isIndoor(getPlace(a.placeId)!),
     ) ?? [];
 
-  const relayout = (acts: Activity[]) =>
-    layoutDay(acts, getPlace, trip.startHour * 60, trip.transport).activities;
-  const setDay = (fn: (acts: Activity[]) => Activity[]) =>
+  const relayout = (acts: Activity[], hour = startHour) =>
+    layoutDay(acts, getPlace, hour * 60, trip.transport).activities;
+  const setDay = (fn: (acts: Activity[]) => Activity[], hour?: number) => {
     updateTrip(id, (t) => ({
       ...t,
       days: t.days.map((d, i) =>
         i === dayIdx
           ? {
               ...d,
-              activities: layoutDay(fn(d.activities), getPlace, t.startHour * 60, t.transport)
-                .activities,
+              ...(hour !== undefined ? { startHour: hour } : {}),
+              activities: layoutDay(
+                fn(d.activities),
+                getPlace,
+                (hour ?? d.startHour ?? t.startHour) * 60,
+                t.transport,
+              ).activities,
             }
           : d,
       ),
     }));
+  };
+  const addStop = (p: Place) => {
+    if (scheduled.has(p.id)) {
+      toast.info("Already on your itinerary");
+      return;
+    }
+    savePlaces([p]);
+    setDay((acts) => [
+      ...acts,
+      {
+        id: `${p.id}-d${dayIdx}-${Date.now() % 1000}`,
+        kind: "place",
+        placeId: p.id,
+        start: 0,
+        duration: p.duration,
+        travelMin: 0,
+        status: "pending",
+      },
+    ]);
+    updateTrip(id, (t) => ({
+      ...t,
+      places: t.places.some((x) => x.placeId === p.id)
+        ? t.places
+        : [...t.places, { placeId: p.id, source: "swipe", priority: false }],
+      unscheduled: t.unscheduled.filter((u) => u.placeId !== p.id),
+    }));
+    setAdding(false);
+  };
+  const listed = city
+    ? venues.hits.filter((v) => !scheduled.has(v.id)).map((v) => asPlace(v, city.id))
+    : [];
+  const options = placeQuery.trim()
+    ? [
+        ...new Map(
+          [...listed, ...addable.filter((p) => matchesPlace(p, placeQuery))].map((p) => [p.id, p]),
+        ).values(),
+      ]
+    : [...addable].sort((a, b) =>
+        dayWeather?.rainy ? Number(isIndoor(b)) - Number(isIndoor(a)) : 0,
+      );
   const move = (a: Activity, dir: -1 | 1) =>
     setDay((acts) => {
       const arr = [...acts];
@@ -134,7 +222,7 @@ function Itinerary() {
       lookup: getPlace,
       pace: trip.pace,
       mode: trip.transport,
-      startHour: trip.startHour,
+      startHour,
       crowds: true,
       ...(Object.keys(weather).length ? { weather } : {}),
     });
@@ -186,7 +274,10 @@ function Itinerary() {
             : i === dryIdx
               ? {
                   ...d,
-                  activities: relayout([...d.activities.filter((a) => !take.includes(a)), ...give]),
+                  activities: relayout(
+                    [...d.activities.filter((a) => !take.includes(a)), ...give],
+                    d.startHour ?? t.startHour,
+                  ),
                 }
               : d,
         ),
@@ -202,8 +293,8 @@ function Itinerary() {
       {
         lookup: getPlace,
         mode: trip.transport,
-        nowMin: trip.startHour * 60,
-        startHour: trip.startHour,
+        nowMin: startHour * 60,
+        startHour,
         priorityIds,
       },
     );
@@ -256,26 +347,19 @@ function Itinerary() {
             className={pillButton({ variant: "outline", size: "sm" })}
           >
             <PencilLine className="h-4 w-4" />
-            Edit Trip
+            Trip settings
           </Link>
         }
       />
+      {city && <CurrentWeather location={city} className="mb-4" />}
       <div className="flex flex-wrap gap-2">
         <Tag tone="blush">
           <CalendarHeart className="h-3.5 w-3.5" />
           {trip.startDate ? formatRange(trip.startDate, trip.endDate) : "No dates"}
         </Tag>
-        <Tag tone="butter">{trip.days.length} days</Tag>
-        <Tag tone={over ? "peach" : "sea"}>
-          <Wallet className="h-3.5 w-3.5" />~{money(estTotal, trip.currency)} est. of{" "}
-          {money(trip.budget, trip.currency)}
+        <Tag tone="butter">
+          {trip.days.length} {trip.days.length === 1 ? "day" : "days"}
         </Tag>
-        {trip.group && (
-          <Tag tone="lilac">
-            <Users className="h-3.5 w-3.5" />
-            {trip.group.members.length} travelers{trip.group.shared ? " · live" : ""}
-          </Tag>
-        )}
         {trip.confirmed ? (
           <Tag tone="mint">
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -285,47 +369,36 @@ function Itinerary() {
           <Tag tone="sand">Not confirmed yet</Tag>
         )}
       </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Link
-          to="/trip/$id/map"
-          params={{ id }}
-          search={{ day: dayIdx }}
-          className={pillButton({ variant: "soft", size: "sm" })}
-        >
-          <Map className="h-4 w-4" />
-          View on Map
-        </Link>
+      <nav aria-label="Trip details" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
         <Link
           to="/trip/$id/budget"
           params={{ id }}
-          className={pillButton({ variant: "soft", size: "sm" })}
+          className={cn(detailButton, over ? "bg-peach" : "bg-sea-soft")}
         >
-          <Wallet className="h-4 w-4" />
-          Budget
+          <span className="flex items-center gap-2 font-bold">
+            <Wallet className="size-4" /> Budget
+            <ChevronRight className="ml-auto size-4" />
+          </span>
+          <span className="text-xs font-semibold sm:text-sm">
+            {money(estTotal, trip.currency)} est. of {money(trip.budget, trip.currency)}
+          </span>
+          {over && (
+            <span className="text-xs font-bold text-primary-strong">
+              {money(estTotal - trip.budget, trip.currency)} over budget
+            </span>
+          )}
         </Link>
-        <Link
-          to="/trip/$id/group"
-          params={{ id }}
-          className={pillButton({ variant: "soft", size: "sm" })}
-        >
-          <Users className="h-4 w-4" />
-          {trip.group ? "Group" : "Invite friends"}
-        </Link>
-      </div>
-
-      {over && (
-        <Link
-          to="/trip/$id/budget"
-          params={{ id }}
-          className="tap mt-4 flex items-center gap-3 rounded-3xl bg-peach p-4 text-sm font-bold"
-        >
-          <Wallet className="h-5 w-5 text-primary-strong" />
-          <span className="flex-1">
-            This plan runs about {money(estTotal - trip.budget, trip.currency)} over budget. See
-            cheaper swaps →
+        <Link to="/trip/$id/group" params={{ id }} className={cn(detailButton, "bg-lilac")}>
+          <span className="flex items-center gap-2 font-bold">
+            <Users className="size-4" /> {trip.group ? "Group" : "Invite friends"}
+            <ChevronRight className="ml-auto size-4" />
+          </span>
+          <span className="text-xs font-semibold sm:text-sm">
+            {trip.travelers} {trip.travelers === 1 ? "traveler" : "travelers"}
+            {trip.group?.shared ? " · live" : ""}
           </span>
         </Link>
-      )}
+      </nav>
 
       {!trip.days.length ? (
         <div className="mt-6">
@@ -350,7 +423,10 @@ function Itinerary() {
                 key={d.date}
                 role="tab"
                 aria-selected={i === dayIdx}
-                onClick={() => setDayIdx(i)}
+                onClick={() => {
+                  setDayIdx(i);
+                  void navigate({ search: { day: i }, replace: true, resetScroll: false });
+                }}
                 className={cn(
                   "tap shrink-0 rounded-2xl px-4 py-2 text-left",
                   i === dayIdx ? "bg-foreground text-background shadow-soft" : "bg-card",
@@ -367,6 +443,7 @@ function Itinerary() {
           </div>
           {day && (
             <div className="mt-4">
+              <DayMap day={day} index={dayIdx} tripId={id} transport={trip.transport} />
               {dayWeather && (
                 <div
                   className={cn(
@@ -376,7 +453,12 @@ function Itinerary() {
                 >
                   <WeatherChip w={dayWeather} />
                   <span className="flex-1 font-semibold">
-                    {dayWeather.summary}, {dayWeather.min}–{dayWeather.max}°C
+                    {dayWeather.summary},{" "}
+                    {temperatureRange(
+                      dayWeather.min,
+                      dayWeather.max,
+                      state.settings.temperatureUnit,
+                    )}
                     {dayWeather.rainChance != null
                       ? ` · ${dayWeather.rainChance}% chance of rain`
                       : ""}{" "}
@@ -395,15 +477,32 @@ function Itinerary() {
                   )}
                 </div>
               )}
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-bold text-muted-foreground">
                   {day.activities.filter((a) => a.kind === "place").length} stops ·{" "}
                   {fmtDuration(day.activities.reduce((s, a) => s + a.duration + a.travelMin, 0))}
                   <span className="hidden font-semibold lg:inline"> · drag stops to reorder</span>
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <label className="flex h-8 items-center gap-1 text-xs font-bold">
+                    Start time
+                    <select
+                      className="h-8 rounded-full border bg-card px-2"
+                      value={startHour}
+                      onChange={(e) => setDay((acts) => acts, Number(e.target.value))}
+                    >
+                      {Array.from({ length: 48 }, (_, i) => i / 2).map((hour) => (
+                        <option key={hour} value={hour}>
+                          {fmtTime(hour * 60)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button
-                    onClick={() => setAdding(true)}
+                    onClick={() => {
+                      setPlaceQuery("");
+                      setAdding(true);
+                    }}
                     className={pillButton({ variant: "outline", size: "xs" })}
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -416,6 +515,19 @@ function Itinerary() {
                     <RefreshCw className="h-3.5 w-3.5" />
                     Re-plan day
                   </button>
+                  {trip.days.length > 1 && (
+                    <button
+                      disabled={busy}
+                      onClick={() => setRemovingDate(day.date)}
+                      className={pillButton({
+                        variant: "outline",
+                        size: "xs",
+                        className: "text-destructive",
+                      })}
+                    >
+                      <Trash2 className="size-3.5" /> Remove Day {dayIdx + 1}
+                    </button>
+                  )}
                 </div>
               </div>
               {day.activities.length ? (
@@ -479,11 +591,6 @@ function Itinerary() {
               </div>
             </div>
           )}
-          <div className="mt-4">
-            <EstimateNote>
-              {SERVICE_STATUS.itinerary}. {SERVICE_STATUS.prices}.
-            </EstimateNote>
-          </div>
           <div className="relative mt-6 flex items-center gap-3">
             <Burst trigger={burst} />
             <p className="flex items-center gap-1 text-xs font-bold text-muted-foreground">
@@ -502,6 +609,64 @@ function Itinerary() {
         </>
       )}
 
+      {preview && removingDate && (
+        <Modal
+          open
+          onClose={() => setRemovingDate(null)}
+          title={`Remove Day ${dayIdx + 1} · ${formatShort(removingDate)}?`}
+        >
+          <div className="space-y-3 text-sm">
+            <p>
+              Your trip will be{" "}
+              <strong>
+                {preview.days.length === 1
+                  ? formatShort(preview.startDate)
+                  : formatRange(preview.startDate, preview.endDate)}
+              </strong>
+              .
+              {dayIdx > 0 &&
+                dayIdx < trip.days.length - 1 &&
+                " Later days will move one date earlier."}
+            </p>
+            {displaced.length > 0 && (
+              <div>
+                <p>
+                  These stops will be saved under <strong>Not in the plan</strong>, including any
+                  events that no longer fit their dates.
+                </p>
+                <ul className="mt-2 list-inside list-disc">
+                  {displaced.map((u) => (
+                    <li key={u.placeId}>{getPlace(u.placeId)?.name ?? u.placeId}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {trip.photos.some((p) => p.day === dayIdx) && (
+              <p>
+                Photos from this day will stay in your scrapbook under Day{" "}
+                {Math.min(dayIdx + 1, preview.days.length)}.
+              </p>
+            )}
+            <p>
+              New trip estimate{" "}
+              <strong>{money(total(estimateBudget(preview)), trip.currency)}</strong>. Your budget
+              and logged expenses stay the same.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                autoFocus
+                onClick={() => setRemovingDate(null)}
+                className={pillButton({ variant: "outline" })}
+              >
+                Keep day
+              </button>
+              <button onClick={confirmRemoval} className={pillButton({ variant: "danger" })}>
+                Remove day
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       <Modal
         open={!!editing}
         onClose={() => setEditing(null)}
@@ -551,7 +716,7 @@ function Itinerary() {
                                     activities: layoutDay(
                                       dd.activities.filter((a) => a.id !== act.id),
                                       getPlace,
-                                      t.startHour * 60,
+                                      (dd.startHour ?? t.startHour) * 60,
                                       t.transport,
                                     ).activities,
                                   };
@@ -561,7 +726,7 @@ function Itinerary() {
                                     activities: layoutDay(
                                       [...dd.activities, { ...act, status: "pending" }],
                                       getPlace,
-                                      t.startHour * 60,
+                                      (dd.startHour ?? t.startHour) * 60,
                                       t.transport,
                                     ).activities,
                                   };
@@ -613,43 +778,54 @@ function Itinerary() {
               Rain expected: indoor picks first
             </p>
           )}
-          {[...addable]
-            .sort((a, b) => (dayWeather?.rainy ? Number(isIndoor(b)) - Number(isIndoor(a)) : 0))
-            .slice(0, 40)
-            .map((p) => (
-              <PlaceRow
-                key={p.id}
-                place={p}
-                badge={
-                  <span>
-                    {p.category}
-                    {isIndoor(p) ? " · indoors" : ""}
-                  </span>
-                }
-                onClick={() => {
-                  setDay((acts) => [
-                    ...acts,
-                    {
-                      id: `${p.id}-d${dayIdx}-${Date.now() % 1000}`,
-                      kind: "place",
-                      placeId: p.id,
-                      start: 0,
-                      duration: p.duration,
-                      travelMin: 0,
-                      status: "pending",
-                    },
-                  ]);
-                  updateTrip(id, (t) => ({
-                    ...t,
-                    places: t.places.some((x) => x.placeId === p.id)
-                      ? t.places
-                      : [...t.places, { placeId: p.id, source: "swipe", priority: false }],
-                    unscheduled: t.unscheduled.filter((u) => u.placeId !== p.id),
-                  }));
-                  setAdding(false);
-                }}
-              />
-            ))}
+          <input
+            aria-label="Search places to add"
+            className={inputCls}
+            placeholder="Search stores, cafés and attractions…"
+            value={placeQuery}
+            onChange={(e) => setPlaceQuery(e.target.value)}
+          />
+          {day && city && nearNYC(city) && (
+            <PopupBoard city={city} start={day.date} end={day.date} onAdd={addStop} />
+          )}
+          {city && day && <FilmingBoard trip={trip} dayIndex={dayIdx} onAdd={addStop} />}
+          <VenueStatus search={venues} />
+          {city && (
+            <AddByAddress
+              key={placeQuery}
+              query={placeQuery}
+              city={city}
+              action={`Add to Day ${dayIdx + 1}`}
+              onChoose={(v) => addStop(asPlace(v, city.id))}
+            />
+          )}
+          {placeQuery.trim() && !options.length && !venues.loading && !venues.failed && (
+            <p role="status" className="text-sm">
+              No new stops found. Try the name and neighborhood or add by address.
+            </p>
+          )}
+          {options.slice(0, 40).map((p) => (
+            <PlaceRow
+              key={p.id}
+              place={p}
+              badge={
+                <span>
+                  {p.category}
+                  {isIndoor(p) ? " · indoors" : ""}
+                </span>
+              }
+              right={
+                <button
+                  type="button"
+                  aria-label={`Add ${p.name}`}
+                  onClick={() => addStop(p)}
+                  className={pillButton({ size: "icon" })}
+                >
+                  <Plus className="size-4" />
+                </button>
+              }
+            />
+          ))}
         </div>
       </Modal>
     </Page>

@@ -52,10 +52,13 @@ export function MapView({
   const layer = useRef<L.LayerGroup | null>(null);
   const lib = useRef<typeof L | null>(null);
   const fitKey = useRef("");
+  const hasPoints = !!(stops.length || extra.length || me);
+  const drawRef = useRef<() => void>(() => {});
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
 
   useEffect(() => {
+    if (!hasPoints) return;
     let disposed = false;
     void import("leaflet").then((mod) => {
       const Lf = (mod as unknown as { default?: typeof L }).default ?? (mod as unknown as typeof L);
@@ -76,14 +79,15 @@ export function MapView({
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map.current);
       layer.current = Lf.layerGroup().addTo(map.current);
-      draw();
+      drawRef.current();
     });
     return () => {
       disposed = true;
       map.current?.remove();
       map.current = null;
+      fitKey.current = "";
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hasPoints, interactive]);
 
   const draw = () => {
     const Lf = lib.current;
@@ -100,7 +104,7 @@ export function MapView({
     if (line.length > 1) {
       Lf.polyline(line, { color: "white", weight: 8, opacity: 0.9 }).addTo(g);
       Lf.polyline(line, {
-        color: "#e0508a",
+        color: palette.primary,
         weight: 4,
         opacity: 0.95,
         dashArray: route ? undefined : "8 8",
@@ -161,6 +165,7 @@ export function MapView({
     }
   };
 
+  drawRef.current = draw;
   useEffect(draw); // redraw on every prop change (cheap: a handful of markers)
 
   useEffect(() => {
@@ -172,7 +177,7 @@ export function MapView({
     if (p) m.panTo([p.lat, p.lng], { animate: true });
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!stops.length && !extra.length && !me) {
+  if (!hasPoints) {
     return (
       <div
         className={cn(

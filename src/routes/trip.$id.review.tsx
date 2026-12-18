@@ -30,7 +30,7 @@ import { addDays, fmtDuration, tripLength } from "@/lib/dates";
 import { capacityCheck } from "@/lib/itinerary";
 import { useApp } from "@/lib/store";
 import type { Place, TripPlace } from "@/lib/types";
-import { itineraryService, SERVICE_STATUS } from "@/services";
+import { itineraryService } from "@/services";
 import { toast } from "sonner";
 import { seo } from "@/lib/seo";
 
@@ -186,7 +186,7 @@ function Review() {
         <Card className="p-4">
           <p className="flex items-center gap-1 text-xs font-bold text-muted-foreground">
             <Wallet className="h-3.5 w-3.5" />
-            Entry costs (est.)
+            Selected stops (est.)
           </p>
           <p className="font-display text-2xl font-semibold">{money(totalCost, trip.currency)}</p>
         </Card>
@@ -277,9 +277,7 @@ function Review() {
         )}
       </button>
       <div className="mt-3">
-        <EstimateNote>
-          {SERVICE_STATUS.itinerary}. Times, hours and costs are estimates.
-        </EstimateNote>
+        <EstimateNote>Times, hours and costs are estimates.</EstimateNote>
       </div>
     </Page>
   );

@@ -142,7 +142,7 @@ function Assistant() {
   const priorityIds = new Set(
     trip.places.filter((p) => p.priority || p.source === "must").map((p) => p.placeId),
   );
-  const nowMin = Math.max(nowMinGuess(), trip.startHour * 60);
+  const nowMin = Math.max(nowMinGuess(), (day.startHour ?? trip.startHour) * 60);
 
   const build = (): AssistantAction | null => {
     switch (pick) {
@@ -209,7 +209,7 @@ function Assistant() {
               activities: layoutDay(
                 withNew,
                 getPlace,
-                t.startHour * 60,
+                (d.startHour ?? t.startHour) * 60,
                 t.transport,
                 i === di ? nowMin : 0,
               ).activities,
@@ -235,7 +235,7 @@ function Assistant() {
         lookup: getPlace,
         mode: trip.transport,
         nowMin,
-        startHour: trip.startHour,
+        startHour: day.startHour ?? trip.startHour,
         priorityIds,
       }),
     );
@@ -246,6 +246,7 @@ function Assistant() {
     updateTrip(id, (t) => ({
       ...t,
       transport: preview.mode,
+      transportModes: [...new Set([...(t.transportModes ?? [t.transport]), preview.mode])],
       days: t.days.map((d, i) => (i === di ? preview.day : d)),
     }));
     toast.success("Your day has been updated");

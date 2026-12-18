@@ -1,5 +1,6 @@
+import { dayStops } from "@/lib/day-stops";
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { LocateFixed, Navigation, Plus, Sparkles, X, Check } from "lucide-react";
 import { toast } from "sonner";
@@ -8,7 +9,7 @@ import { PlaceDetails } from "@/components/app/PlaceSheet";
 import { modeIcon } from "@/components/app/Timeline";
 import { Chip, EstimateNote, Page, PageHeader, money, pillButton } from "@/components/app/ui";
 import { getPlace } from "@/data/registry";
-import { fmtDuration, fmtTime } from "@/lib/dates";
+import { fmtDuration, fmtTime, formatShort } from "@/lib/dates";
 import { useCityPlaces, useRoute } from "@/lib/hooks";
 import { distanceKm, layoutDay } from "@/lib/itinerary";
 import { useApp } from "@/lib/store";
@@ -19,8 +20,15 @@ import { compareModes, legCost } from "@/services/routing";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/trip/$id/map")({
-  validateSearch: (s: Record<string, unknown>): { day?: number } =>
-    typeof s["day"] === "number" ? { day: s["day"] } : {},
+  validateSearch: (s: Record<string, unknown>): { day?: number; mode?: Mode; stop?: string } => ({
+    ...(typeof s["stop"] === "string" ? { stop: s["stop"] } : {}),
+    ...(typeof s["day"] === "number" && Number.isSafeInteger(s["day"]) && s["day"] >= 0
+      ? { day: s["day"] }
+      : {}),
+    ...(s["mode"] === "walk" || s["mode"] === "transit" || s["mode"] === "drive"
+      ? { mode: s["mode"] }
+      : {}),
+  }),
   head: () => seo("Trip map", "See your itinerary on a map with routes and travel times."),
   component: TripMap,
 });
@@ -29,31 +37,41 @@ const MODE_LABEL: Record<Mode, string> = { walk: "Walk", transit: "Transit", dri
 
 function TripMap() {
   const { id } = Route.useParams();
-  const { day: initialDay } = Route.useSearch();
+  const { day: initialDay, mode: initialMode, stop } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { getTrip, state, setState, updateTrip, today } = useApp();
   const trip = getTrip(id);
-  const [dayIdx, setDayIdx] = useState(initialDay ?? 0);
-  const [sel, setSel] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>(trip?.transport ?? "walk");
+  const dayIdx = Math.min(initialDay ?? 0, Math.max((trip?.days.length ?? 0) - 1, 0));
+  const [selection, setSel] = useState<string | null>();
+  const mode = initialMode ?? trip?.transport ?? "walk";
+  const setMode = (m: Mode) =>
+    void navigate({
+      search: { day: dayIdx, mode: m, ...(sel ? { stop: sel } : {}) },
+      replace: true,
+      resetScroll: false,
+    });
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
-  const [showNearby, setShowNearby] = useState(true);
+  const [showNearby, setShowNearby] = useState(false);
   const { places: cityPlaces } = useCityPlaces(trip?.cityId, trip);
   const day = trip?.days[dayIdx];
-  const acts = (day?.activities ?? []).filter((a) => a.kind === "place");
-  const stops = acts
-    .map((a, i) => ({ place: getPlace(a.placeId)!, n: i + 1, status: a.status, act: a }))
-    .filter((s) => s.place);
+  const stops = dayStops(day);
   const route = useRoute(
-    stops.filter((s) => s.status !== "skipped").map((s) => s.place),
+    stops.map((s) => s.place),
     mode,
   );
+  const sel =
+    selection === undefined
+      ? (stops.find((s) => s.place.id === stop)?.place.id ?? null)
+      : selection;
   const selected: Place | undefined = getPlace(sel);
+  const destination = selected ?? stops.find((s) => s.status === "pending")?.place;
   const selIdx = stops.findIndex((s) => s.place.id === sel);
   const nextStop = selIdx >= 0 ? stops[selIdx + 1] : undefined;
+  const preferred = trip?.transportModes ?? (trip ? [trip.transport] : undefined);
   const compare = useQuery({
-    queryKey: ["compare", selected?.id, nextStop?.place.id],
+    queryKey: ["compare", selected?.id, nextStop?.place.id, preferred],
     enabled: !!selected && !!nextStop,
-    queryFn: () => compareModes(selected!, nextStop!.place),
+    queryFn: () => compareModes(selected!, nextStop!.place, preferred),
     staleTime: Infinity,
   });
   if (!trip)
@@ -66,7 +84,13 @@ function TripMap() {
   const anchor = selected ?? stops[0]?.place;
   const nearby = anchor
     ? cityPlaces
-        .filter((p) => !inTrip.has(p.id) && p.id !== anchor.id && distanceKm(anchor, p) < 2.5)
+        .filter(
+          (p) =>
+            (!p.eventDate || p.eventDate === day?.date) &&
+            !inTrip.has(p.id) &&
+            p.id !== anchor.id &&
+            distanceKm(anchor, p) < 2.5,
+        )
         .sort((a, b) => distanceKm(anchor, a) - distanceKm(anchor, b))
         .slice(0, 6)
     : [];
@@ -125,7 +149,8 @@ function TripMap() {
         });
         return {
           ...d,
-          activities: layoutDay(arr, getPlace, t.startHour * 60, t.transport).activities,
+          activities: layoutDay(arr, getPlace, (d.startHour ?? t.startHour) * 60, t.transport)
+            .activities,
         };
       }),
     }));
@@ -154,13 +179,34 @@ function TripMap() {
             key={d.date}
             selected={i === dayIdx}
             onClick={() => {
-              setDayIdx(i);
+              void navigate({ search: { day: i, mode }, replace: true, resetScroll: false });
               setSel(null);
             }}
           >
-            Day {i + 1}
+            Day {i + 1} · {formatShort(d.date)}
           </Chip>
         ))}
+      </div>
+      <div className="my-3 flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to="/trip/$id/itinerary"
+          params={{ id }}
+          search={{ day: dayIdx }}
+          className="text-sm font-bold text-primary underline"
+        >
+          Day {dayIdx + 1} itinerary
+        </Link>
+        {destination && (
+          <a
+            target="_blank"
+            rel="noreferrer"
+            className={pillButton({ size: "sm", className: "max-w-full" })}
+            href={routeService.directionsUrl(destination, mode)}
+          >
+            <Navigation className="size-4 shrink-0" />
+            <span className="truncate">Navigate to {destination.name} in Google Maps</span>
+          </a>
+        )}
       </div>
       <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_380px]">
         <div>
@@ -169,7 +215,7 @@ function TripMap() {
             stops={stops}
             extra={showNearby ? nearby : []}
             me={me}
-            route={route.data?.coords ?? null}
+            route={route.data?.source === "osrm" && mode !== "transit" ? route.data.coords : null}
             selectedId={sel}
             onSelect={setSel}
           />
@@ -254,7 +300,7 @@ function TripMap() {
                             )}
                           >
                             <I className="mb-1 h-4 w-4" />
-                            {fmtDuration(l.minutes)}
+                            {MODE_LABEL[m]} · {fmtDuration(l.minutes)}
                             <br />
                             <span className="text-muted-foreground">
                               {legCost(m, l.km) ? `~${money(legCost(m, l.km))}` : "free"}
@@ -262,7 +308,7 @@ function TripMap() {
                             {compare.data.suggested === m && (
                               <span className="mt-1 flex items-center gap-0.5 text-primary-strong">
                                 <Sparkles className="h-3 w-3" />
-                                best
+                                suggested
                               </span>
                             )}
                           </button>
@@ -274,25 +320,26 @@ function TripMap() {
                   )}
                 </div>
               )}
-              <a
-                href={routeService.directionsUrl(
-                  selected,
-                  mode,
-                  selIdx > 0 ? stops[selIdx - 1]!.place : undefined,
-                )}
-                target="_blank"
-                rel="noreferrer"
-                className={pillButton({ variant: "outline", size: "sm", className: "mt-3 w-full" })}
-              >
-                <Navigation className="h-4 w-4" />
-                Turn-by-turn directions
-              </a>
+              {nextStop && (
+                <a
+                  href={routeService.directionsUrl(nextStop.place, mode, selected)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={pillButton({
+                    variant: "outline",
+                    size: "sm",
+                    className: "mt-3 w-full",
+                  })}
+                >
+                  Directions to stop {nextStop.n}
+                </a>
+              )}
             </div>
           ) : (
             <ul className="space-y-2">
               {stops.map((s, i) => (
                 <li key={s.act.id}>
-                  {i > 0 && legs[i - 1] && s.status !== "skipped" && (
+                  {i > 0 && legs[i - 1] && (
                     <p className="ml-4 flex items-center gap-1.5 py-1 text-xs font-bold text-muted-foreground">
                       <ModeIcon className="h-3.5 w-3.5" />
                       {fmtDuration(legs[i - 1]!.minutes)} · {legs[i - 1]!.km} km
@@ -305,11 +352,7 @@ function TripMap() {
                     <span
                       className={cn(
                         "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-primary-foreground",
-                        s.status === "done"
-                          ? "bg-sea"
-                          : s.status === "skipped"
-                            ? "bg-muted-foreground"
-                            : "bg-primary",
+                        s.status === "done" ? "bg-sea" : "bg-primary",
                       )}
                     >
                       {s.status === "done" ? <Check className="h-4 w-4" strokeWidth={3} /> : s.n}
@@ -321,7 +364,7 @@ function TripMap() {
                   </button>
                 </li>
               ))}
-              {nearby.length > 0 && (
+              {showNearby && nearby.length > 0 && (
                 <li className="pt-3">
                   <p className="mb-2 text-sm font-bold">Nearby ideas</p>
                   {nearby.map((p) => (
@@ -359,9 +402,11 @@ function TripMap() {
       <div className="mt-4">
         <EstimateNote>
           {SERVICE_STATUS.routes}
-          {route.data?.source === "estimate"
-            ? " (live routing unavailable, showing estimates)"
-            : ""}
+          {mode === "transit"
+            ? " (transit times are estimates, open Google Maps for live directions)"
+            : route.data?.source === "estimate"
+              ? " (live routing unavailable, showing estimates)"
+              : ""}
           .
         </EstimateNote>
       </div>
