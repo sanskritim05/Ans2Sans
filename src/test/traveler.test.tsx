@@ -1,0 +1,977 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { beforeAll, afterAll, beforeEach, afterEach, expect, it, vi } from "vitest";
+import { emptyState, newDraftTrip, StoreProvider } from "@/lib/store";
+import { suggestMode } from "@/services/routing";
+import { routeTree } from "@/routeTree.gen";
+import { buildCity, searchCities } from "@/services/geo";
+
+vi.mock("@/routes/__root", async () => {
+  const { createRootRoute } = await import("@tanstack/react-router");
+  return { Route: createRootRoute() };
+});
+const filmApi = vi.hoisted(() => ({
+  session: vi.fn(async () => ({ user: null, ai: false })),
+  search: vi.fn(),
+}));
+vi.mock("@/server/fns", () => ({
+  fetchSession: filmApi.session,
+  getPopupWaitsFn: async () => ({}),
+  reportPopupWaitFn: async ({ data }: { data: { id: string; minutes: number } }) => ({
+    [data.id]: { minutes: data.minutes, at: Date.now() },
+  }),
+}));
+vi.mock("@/services/geo", async (original) => ({
+  ...(await original<typeof import("@/services/geo")>()),
+  searchCities: vi.fn(),
+  buildCity: vi.fn(),
+}));
+
+vi.mock("@/services/live", () => ({
+  discoverPlaces: async () => [],
+  findFilmingLocations: filmApi.search,
+}));
+
+vi.mock("@/services/http", () => ({
+  timeoutSignal: (_ms: number, signal?: AbortSignal) => signal,
+}));
+
+// Leaflet caches SVG detection when the first map or address picker loads.
+beforeAll(() => {
+  Object.defineProperty(SVGSVGElement.prototype, "createSVGRect", {
+    configurable: true,
+    value: () => ({}),
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(SVGSVGElement.prototype, "createSVGRect");
+});
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.includes("photon.komoot.io") ? { features: [] } : []),
+    })),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  cleanup();
+  localStorage.clear();
+  vi.clearAllMocks();
+});
+
+function visit(path: string, step = 1) {
+  const trip = newDraftTrip("test", step > 1 ? "paris" : "");
+  trip.step = step;
+  if (path.includes("tripId=test") || path === "/")
+    localStorage.setItem("ans2sans:v3", JSON.stringify({ ...emptyState(), trips: [trip] }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <StoreProvider>
+        <RouterProvider router={router} />
+      </StoreProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const advance = () => screen.getByRole("button", { name: "Continue" });
+it("lets a traveler clear dates, correct a past date, and plan a one-day trip", async () => {
+  visit("/create-trip?tripId=test", 2);
+  const start = await screen.findByLabelText(/Start date/);
+  const end = screen.getByLabelText(/End date/);
+  fireEvent.change(start, { target: { value: "2099-01-01" } });
+  fireEvent.change(start, { target: { value: "" } });
+  expect(end).toHaveValue("");
+  fireEvent.change(start, { target: { value: "2001-01-01" } });
+  expect(advance()).toBeDisabled();
+  expect(screen.getByText(/today or later/i)).toBeInTheDocument();
+  fireEvent.change(start, { target: { value: "2099-01-01" } });
+  fireEvent.change(end, { target: { value: "2099-01-01" } });
+  fireEvent.click(advance());
+  const budget = screen.getByLabelText("Exact budget");
+  fireEvent.change(budget, { target: { value: "" } });
+  expect(advance()).toBeDisabled();
+  expect(screen.getByText(/greater than zero/i)).toBeInTheDocument();
+  fireEvent.change(budget, { target: { value: "250" } });
+  fireEvent.click(advance());
+  expect(screen.getByText(/Who's coming along/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByLabelText("Exact budget")).toHaveValue(250);
+});
+it("offers recovery for a deleted draft", async () => {
+  visit("/create-trip?tripId=missing");
+  expect(await screen.findByRole("link", { name: /my trips/i })).toHaveAttribute("href", "/trips");
+});
+it("distinguishes search failure from no matches and supports retry", async () => {
+  vi.mocked(searchCities).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
+  visit("/create-trip?tripId=test");
+  const input = await screen.findByLabelText("Search destinations");
+  fireEvent.change(input, { target: { value: "R" } });
+  expect(screen.getByText(/at least 2 characters/i)).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: "Rome" } });
+  expect(screen.getByText(/Searching the map/)).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByText(/No cities found/)).toBeInTheDocument();
+});
+it("walks from welcome to signup, checks invalid input and switches to login", async () => {
+  visit("/welcome");
+  fireEvent.click(await screen.findByRole("link", { name: "Start for free" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Create account" }));
+  expect(screen.getByText("Enter a valid email address")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+  expect(screen.getByText("Welcome back")).toBeInTheDocument();
+  expect(screen.queryByText("Enter a valid email address")).toBeNull();
+});
+
+it("creates a new trip, resumes it from My Trips, and reaches the optional must-visit step", async () => {
+  const result = {
+    geoId: 1,
+    name: "Kyoto",
+    country: "Japan",
+    countryCode: "JP",
+    region: "Kyoto",
+    lat: 35,
+    lng: 135,
+    timezone: "Asia/Tokyo",
+    population: 1500000,
+  };
+  vi.mocked(searchCities).mockResolvedValueOnce([result]);
+  vi.mocked(buildCity).mockResolvedValueOnce({
+    ...result,
+    id: "kyoto",
+    image: "kyoto.jpg",
+    blurb: "Kyoto",
+    overview: "Kyoto",
+    tags: [],
+    seasons: [],
+    idealDays: "4",
+    dailyCost: { budget: 60, moderate: 120, luxury: 300 },
+  });
+  visit("/profile");
+  fireEvent.click(await screen.findByRole("button", { name: /Car or taxi/ }));
+  cleanup();
+  visit("/create-trip");
+  fireEvent.change(await screen.findByLabelText("Search destinations"), {
+    target: { value: "Kyoto" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Kyoto/ }));
+  expect(await screen.findByText("Selected destination: Kyoto")).toBeInTheDocument();
+  fireEvent.click(advance());
+  fireEvent.click(screen.getByRole("button", { name: /Next week/ }));
+  fireEvent.click(advance());
+  fireEvent.click(screen.getByRole("link", { name: "Exit to My Trips" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Continue Planning" }));
+  expect(await screen.findByText(/Step 3 of 6/)).toBeInTheDocument();
+  for (const step of ["Travelers", "Interests", "Preferences"]) {
+    fireEvent.click(advance());
+    expect(screen.getByText(new RegExp("of 6 · " + step))).toBeInTheDocument();
+  }
+  const travelOption = (name: RegExp) => screen.getByRole("button", { name });
+  for (const label of [/Walking/, /Public transit/, /Car or taxi/]) {
+    expect(travelOption(label)).toHaveAttribute("aria-pressed", "true");
+  }
+  const defaultMode = () =>
+    screen.getByRole("combobox", { name: "Default for travel times and costs" });
+  fireEvent.change(defaultMode(), { target: { value: "drive" } });
+  fireEvent.click(travelOption(/Walking/));
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(advance());
+  expect(defaultMode()).toHaveValue("drive");
+  expect(travelOption(/Walking/)).toHaveAttribute("aria-pressed", "false");
+  expect(travelOption(/Public transit/)).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(travelOption(/Car or taxi/));
+  fireEvent.click(travelOption(/Public transit/));
+  expect(screen.getByRole("button", { name: "Add must-visit places" })).toBeDisabled();
+  fireEvent.click(travelOption(/Public transit/));
+  fireEvent.click(travelOption(/Walking/));
+  expect(defaultMode()).toHaveValue("transit");
+  fireEvent.click(screen.getByRole("button", { name: "Add must-visit places" }));
+  expect(await screen.findByRole("button", { name: "Skip to recommendations" })).toBeEnabled();
+});
+it("keeps keyboard users on the same question while they select a response", async () => {
+  visit("/onboarding");
+  const option = await screen.findByRole("button", { name: /Nature/ });
+  option.focus();
+  fireEvent.keyDown(option, { key: "Enter" });
+  expect(screen.getByText(/Question 1 of/)).toBeInTheDocument();
+});
+
+it("shows a saved draft on Home without telling the traveler they have no trips", async () => {
+  visit("/");
+  expect(await screen.findByRole("link", { name: "Continue Planning" })).toBeInTheDocument();
+  expect(screen.queryByText("No trips yet!")).toBeNull();
+});
+it("explains empty searches on Explore", async () => {
+  vi.mocked(searchCities).mockResolvedValueOnce([]);
+  visit("/explore");
+  fireEvent.change(await screen.findByLabelText("Search destinations"), {
+    target: { value: "Zzzzzz" },
+  });
+  expect(await screen.findByText(/No matches for/)).toBeInTheDocument();
+});
+
+it("defaults older profiles to Celsius and remembers Fahrenheit after reopening Profile", async () => {
+  const old = emptyState();
+  localStorage.setItem(
+    "ans2sans:v3",
+    JSON.stringify({ ...old, settings: { ...old.settings, temperatureUnit: undefined } }),
+  );
+  visit("/profile");
+  expect(await screen.findByRole("radio", { name: /Celsius/ })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: /Fahrenheit/ }));
+  cleanup();
+  visit("/profile");
+  expect(await screen.findByRole("radio", { name: /Fahrenheit/ })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: /Celsius/ }));
+  expect(screen.getByRole("radio", { name: /Celsius/ })).toBeChecked();
+});
+
+it("suggests a route from the chosen travel modes for each distance", () => {
+  expect(suggestMode(1, ["walk", "drive"])).toBe("walk");
+  expect(suggestMode(5, ["walk", "drive"])).toBe("drive");
+  expect(suggestMode(15, ["walk", "transit"])).toBe("transit");
+  expect(suggestMode(1, ["transit"])).toBe("transit");
+});
+
+const cafe = {
+  camis: "50169169",
+  dba: "CAFFE PARADISO",
+  building: "202",
+  street: "ELIZABETH STREET",
+  boro: "Manhattan",
+  zipcode: "10012",
+  latitude: "40.722007881843",
+  longitude: "-73.994418958472",
+  cuisine_description: "Coffee/Tea",
+};
+
+it("finds Caffe Paradiso without a map match, saves it and starts a trip with the café", async () => {
+  const ny = {
+    geoId: 5128581,
+    name: "New York",
+    country: "United States",
+    countryCode: "US",
+    region: "New York",
+    lat: 40.71427,
+    lng: -74.00597,
+    timezone: "America/New_York",
+    population: 8804190,
+  };
+  vi.mocked(searchCities).mockResolvedValueOnce([]).mockResolvedValueOnce([ny]);
+  vi.mocked(buildCity).mockResolvedValueOnce({
+    ...ny,
+    id: "geo-5128581",
+    image: "nyc.jpg",
+    blurb: "NYC",
+    overview: "NYC",
+    tags: [],
+    seasons: [],
+    idealDays: "4",
+    dailyCost: { budget: 60, moderate: 120, luxury: 300 },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.includes("data.cityofnewyork.us") ? [cafe, cafe] : { features: [] }),
+    })),
+  );
+  visit("/explore");
+  fireEvent.change(await screen.findByLabelText("Search destinations"), {
+    target: { value: "caffè paradiso NYC" },
+  });
+  expect(await screen.findByText("Caffe Paradiso")).toBeInTheDocument();
+  expect(screen.getByText(/202 Elizabeth Street, Manhattan/)).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining("%24q=caffe+paradiso&"),
+    expect.anything(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save Caffe Paradiso" }));
+  expect(await screen.findByRole("button", { name: "Unsave Caffe Paradiso" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Plan a trip here" }));
+  expect(await screen.findByText(/When are you going/)).toBeInTheDocument();
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.trips[0].places[0].placeId).toBe("nyc-50169169");
+  expect(saved.places["nyc-50169169"].cityId).toBe("geo-5128581");
+});
+
+function seedNYTrip() {
+  const city = {
+    id: "ny-test",
+    name: "New York",
+    country: "United States",
+    region: "New York",
+    lat: 40.71427,
+    lng: -74.00597,
+    timezone: "America/New_York",
+    image: "nyc.jpg",
+    blurb: "NYC",
+    overview: "NYC",
+    tags: [],
+    seasons: [],
+    idealDays: "4",
+    dailyCost: { budget: 60, moderate: 120, luxury: 300 },
+  };
+  const trip = newDraftTrip("ny-trip", city.id);
+  trip.startDate = trip.endDate = "2027-06-12";
+  trip.days = [{ date: trip.startDate, activities: [] }];
+  localStorage.setItem(
+    "ans2sans:v3",
+    JSON.stringify({ ...emptyState(), cities: { [city.id]: city }, trips: [trip] }),
+  );
+}
+
+it("adds the NYC café from must-visits and excludes distant namesakes", async () => {
+  seedNYTrip();
+  const london = {
+    properties: {
+      osm_id: 1,
+      osm_type: "N",
+      osm_key: "amenity",
+      osm_value: "cafe",
+      name: "Caffe Paradiso",
+      city: "London",
+      street: "Shad Thames",
+    },
+    geometry: { coordinates: [-0.075, 51.5] },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.includes("data.cityofnewyork.us") ? [cafe] : { features: [london] }),
+    })),
+  );
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.change(await screen.findByLabelText("Search places"), {
+    target: { value: "caffe paradiso" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add Caffe Paradiso" }));
+  expect(screen.queryByText(/Shad Thames/)).toBeNull();
+  expect(screen.getByText("Selected (1)")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continue to recommendations" })).toBeEnabled();
+});
+
+const soho = {
+  properties: {
+    osm_id: 12994798201,
+    osm_type: "N",
+    osm_key: "shop",
+    osm_value: "cosmetics",
+    name: "Glossier",
+    housenumber: "72",
+    street: "Spring Street",
+    locality: "SoHo",
+    district: "Manhattan",
+    city: "New York",
+    countrycode: "US",
+  },
+  geometry: { coordinates: [-73.9977363, 40.7224492] },
+};
+const brooklyn = {
+  properties: {
+    ...soho.properties,
+    osm_id: 2839699879,
+    housenumber: "77",
+    street: "North 6th Street",
+    locality: "Williamsburg",
+    district: "Brooklyn",
+  },
+  geometry: { coordinates: [-73.9608119, 40.7189577] },
+};
+
+it("ranks the requested store branch first and adds it directly to an itinerary", async () => {
+  seedNYTrip();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.includes("photon.komoot.io") ? { features: [brooklyn, soho] } : []),
+    })),
+  );
+  visit("/trip/ny-trip/itinerary");
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  fireEvent.change(screen.getByLabelText("Search places to add"), {
+    target: { value: "glossier in soho in ny" },
+  });
+  const choices = await screen.findAllByRole("button", { name: "Add Glossier" });
+  expect(choices).toHaveLength(2);
+  expect(screen.getByText(/72 Spring Street, SoHo/)).toBeInTheDocument();
+  fireEvent.click(choices[0]!);
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const id = saved.trips[0].days[0].activities[0].placeId;
+  expect(saved.places[id]).toMatchObject({
+    name: "Glossier",
+    category: "Shopping",
+    tags: ["Shopping"],
+    lng: -73.9977363,
+  });
+});
+
+it("adds an unlisted store after a traveler confirms a matching address", async () => {
+  seedNYTrip();
+  const building = {
+    properties: { ...soho.properties, osm_key: "building", name: undefined },
+    geometry: soho.geometry,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.includes("photon.komoot.io") ? { features: [building] } : []),
+    })),
+  );
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.change(await screen.findByLabelText("Search places"), {
+    target: { value: "Sample shop" },
+  });
+  fireEvent.click(screen.getByText(/Add by address/));
+  fireEvent.change(screen.getByLabelText(/Street address near/), {
+    target: { value: "72 Spring Street" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Find address" }));
+  expect(await screen.findByText(/72 Spring Street, SoHo/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Add to must-visits" }));
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.places[saved.trips[0].places[0].placeId]).toMatchObject({
+    name: "Sample shop",
+    category: "Shopping",
+    source: "custom",
+  });
+});
+
+it("resolves a neighborhood search by retrying the business name and saves the right store", async () => {
+  seedNYTrip();
+  vi.mocked(searchCities).mockResolvedValueOnce([]);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("photon.komoot.io")
+          ? { features: new URL(url).searchParams.get("q") === "Glossier" ? [brooklyn, soho] : [] }
+          : [],
+    })),
+  );
+  visit("/explore?q=Glossier%20in%20SoHo");
+  expect(await screen.findByText(/72 Spring Street, SoHo/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Shopping" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Save Glossier" })[0]!);
+  expect(await screen.findByRole("button", { name: "Unsave Glossier" })).toBeInTheDocument();
+  cleanup();
+  visit("/bucket-list");
+  fireEvent.click(await screen.findByRole("button", { name: "Stores" }));
+  expect(screen.getByText(/72 Spring Street, SoHo/)).toBeInTheDocument();
+});
+
+it("reveals the same card after a swipe even when the next recommendation scores change", async () => {
+  const trip = newDraftTrip("deck", "deck-city");
+  const places = Object.fromEntries(
+    ["A", "B", "C"].map((id) => [
+      id,
+      {
+        id,
+        cityId: trip.cityId,
+        name: "Place " + id,
+        category: id === "B" ? "Museum" : "Food",
+        description: "Details for " + id,
+        image: id + ".jpg",
+        lat: 40,
+        lng: -74,
+        cost: 0,
+        duration: 30,
+        open: 9,
+        close: 19,
+        tags: [],
+      },
+    ]),
+  );
+  localStorage.setItem("ans2sans:v3", JSON.stringify({ ...emptyState(), trips: [trip], places }));
+  visit("/trip/deck/swipe");
+  const first = await screen.findByRole("article", { name: /Place A/ });
+  const preview = screen.getByText("Details for B").closest("article")!;
+  expect(preview).toHaveAttribute("inert");
+  const pointer = (node: Element, type: string, x: number) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 120 });
+    Object.defineProperty(event, "pointerId", { value: 2 });
+    fireEvent(node, event);
+  };
+  const end = (node: Element) => {
+    const event = new Event("transitionend", { bubbles: true });
+    Object.defineProperty(event, "propertyName", { value: "transform" });
+    fireEvent(node, event);
+  };
+  first.setPointerCapture = vi.fn();
+  pointer(first, "pointerdown", 100);
+  pointer(first, "pointermove", 250);
+  const deck = first.parentElement!;
+  expect(deck.style.getPropertyValue("--swipe-duration")).toBe("0ms");
+  expect(deck.style.getPropertyValue("--swipe-back")).not.toContain("scale(0.95)");
+  pointer(first, "pointerup", 250);
+  expect(deck.style.getPropertyValue("--swipe-duration")).toBe("240ms");
+  expect(screen.getByRole("button", { name: "Skip" })).toBeDisabled();
+  end(first);
+  expect(screen.getByRole("article", { name: /Place B/ })).toBe(preview);
+  expect(preview).not.toHaveAttribute("inert");
+  expect(screen.getByText(/1 added/)).toBeInTheDocument();
+  preview.setPointerCapture = vi.fn();
+  pointer(preview, "pointerdown", 250);
+  pointer(preview, "pointermove", 50);
+  pointer(preview, "pointercancel", 50);
+  end(preview);
+  expect(screen.getByRole("article", { name: /Place B/ })).toBe(preview);
+  pointer(preview, "pointerdown", 250);
+  pointer(preview, "pointerup", 220);
+  end(preview);
+  expect(screen.getByRole("article", { name: /Place B/ })).toBe(preview);
+  pointer(preview, "pointerdown", 250);
+  pointer(preview, "pointermove", 40);
+  pointer(preview, "pointerup", 40);
+  end(preview);
+  expect(screen.getByRole("article", { name: /Place C/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("article", { name: /Place B/ })).toBeInTheDocument();
+});
+
+it("keeps the full Bayard Street range even when the map only lists one building number", async () => {
+  seedNYTrip();
+  const address = "62-64 Bayard St, New York, NY 10013";
+  const building = {
+    properties: {
+      osm_id: 250266965,
+      osm_type: "W",
+      osm_key: "building",
+      osm_value: "yes",
+      housenumber: "62",
+      street: "Bayard Street",
+      city: "New York",
+      district: "Manhattan",
+      postcode: "10013",
+      countrycode: "US",
+    },
+    geometry: { coordinates: [-73.9978539, 40.7155786] },
+  };
+  const other = {
+    ...building,
+    properties: { ...building.properties, osm_id: 12, housenumber: "49" },
+  };
+  vi.mocked(searchCities).mockResolvedValueOnce([]);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => (url.includes("photon.komoot.io") ? { features: [other, building] } : []),
+    })),
+  );
+  visit("/explore?q=Mei%20Lai%20Xuan&category=Food&address=" + encodeURIComponent(address));
+  expect(await screen.findByLabelText(/Place name/)).toHaveValue("Mei Lai Xuan");
+  expect(screen.getByLabelText("Category")).toHaveValue("Food");
+  expect(screen.getByLabelText("Street address and city")).toHaveValue(address);
+  fireEvent.click(screen.getByRole("button", { name: "Find address" }));
+  expect(await screen.findByText(/62 Bayard Street, Manhattan/)).toBeInTheDocument();
+  expect(screen.queryByText(/49 Bayard Street/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save to bucket list" }));
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.bucket[0].kind).toBe("restaurant");
+  expect(saved.places[saved.bucket[0].refId]).toMatchObject({
+    name: "Mei Lai Xuan",
+    address,
+    lat: 40.7155786,
+    source: "custom",
+  });
+});
+
+it("lets a traveler add an address without a name search or a directory match", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.click(await screen.findByText("Add by address"));
+  const address = "12 Sample Street, New York";
+  fireEvent.change(screen.getByLabelText(/Street address near/), { target: { value: address } });
+  fireEvent.click(screen.getByRole("button", { name: "Find address" }));
+  expect(await screen.findByText(/No matching street number/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Drop a pin" }));
+  expect(screen.getByRole("button", { name: "Add to must-visits" })).toBeDisabled();
+  await screen.findByText("Leaflet");
+  fireEvent.click(screen.getByLabelText("Choose location on map"), { clientX: 1, clientY: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Add to must-visits" }));
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.places[saved.trips[0].places[0].placeId]).toMatchObject({
+    name: address,
+    address,
+    source: "custom",
+  });
+});
+
+it("lets travelers find a pop-up, check its address and share a zero-minute wait", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-18T17:00:00Z"));
+  try {
+    visit("/explore?popups=true");
+    const filter = await screen.findByLabelText("Filter pop-ups");
+    fireEvent.change(filter, { target: { value: "Blank Street" } });
+    expect(screen.getByRole("link", { name: /Check live lines/ })).toHaveAttribute(
+      "href",
+      "https://www.whatisthislinefor.nyc/",
+    );
+    expect(await screen.findByText("No recent wait report")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Save pop-up"));
+    expect(screen.getByDisplayValue("530 Fifth Avenue, New York, NY")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Report wait"));
+    fireEvent.change(screen.getByLabelText(/Your current wait/), { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Share with travelers"));
+    expect(await screen.findByText(/No wait reported/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("New York date"), { target: { value: "2026-12-19" } });
+    expect(screen.queryByText("Report wait")).toBeNull();
+    expect(screen.queryByText(/No wait reported/)).toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("shows free accommodation and restores the paid split when switching back", async () => {
+  visit("/create-trip?tripId=test", 3);
+  fireEvent.click(await screen.findByText("Own place"));
+  fireEvent.click(screen.getByText("Split by category (optional)"));
+  const stay = screen.getByRole("slider", { name: /Accommodation/ });
+  expect(stay).toBeDisabled();
+  expect(stay).toHaveValue("0");
+  expect(screen.getByText("0% · $0")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Hotel"));
+  expect(stay).toBeEnabled();
+  expect(stay).toHaveValue("40");
+});
+
+it("saves direct edits only to the selected day without an edit mode", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.endDate = "2027-06-13";
+  trip.days.push({ date: trip.endDate, activities: [] });
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  fireEvent.click(await screen.findByRole("tab", { name: /Day 2/ }));
+  expect(screen.queryByText(/Edit Day/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "10.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  fireEvent.click(screen.getByText(/Meal or café break/));
+  const saved = read().trips[0];
+  expect(saved.startHour).toBe(9);
+  expect(saved.days[0]).toEqual(trip.days[0]);
+  expect(saved.days[1]).toMatchObject({
+    startHour: 10.5,
+    activities: [{ kind: "meal", start: 630 }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Edit activity" }));
+  fireEvent.click(screen.getByRole("button", { name: "30 min" }));
+  expect(read().trips[0].days[1].activities[0].duration).toBe(30);
+  fireEvent.click(screen.getByRole("button", { name: "Remove activity" }));
+  expect(read().trips[0].days[1].activities).toHaveLength(0);
+  fireEvent.click(screen.getByRole("tab", { name: /Day 1/ }));
+  expect(screen.getByLabelText("Start time")).toHaveValue("9");
+  fireEvent.click(screen.getByRole("tab", { name: /Day 2/ }));
+  expect(screen.getByLabelText("Start time")).toHaveValue("10.5");
+});
+
+it("shows zero planned costs for a single day with no stops or overnight stay", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/budget");
+  fireEvent.click(await screen.findByText("How is this calculated?"));
+  expect(screen.getByText(/Walking is free/)).toBeInTheDocument();
+  expect(screen.getByText(/spending limit you set/)).toBeInTheDocument();
+  expect(screen.getByText("Estimated total").nextElementSibling).toHaveTextContent("$0");
+});
+
+it("previews the shorter trip and removes only the confirmed day", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.endDate = "2027-06-13";
+  trip.days.push({ date: trip.endDate, activities: [] });
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  fireEvent.click(await screen.findByRole("tab", { name: /Day 2/ }));
+  fireEvent.click(screen.getByText("Remove Day 2"));
+  expect(screen.getByText(/New trip estimate/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Keep day"));
+  expect(read().trips[0].days).toEqual(trip.days);
+  fireEvent.click(screen.getByText("Remove Day 2"));
+  fireEvent.click(screen.getByText("Remove day"));
+  expect(read().trips[0]).toMatchObject({ days: [trip.days[0]], endDate: trip.startDate });
+  expect(screen.getByRole("tab", { name: /Day 1/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByText("Remove Day 1")).toBeNull();
+});
+
+it("counts selected food and attractions once and hides the manual meal spacing control", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const stops = ["Park", "Museum", "Store", "Gallery", "Noodles", "Pizza"];
+  state.trips[0].days[0].activities = stops.map((name, i) => {
+    const id = "food-test-" + i;
+    const duration = i < 4 ? 90 : 45;
+    state.places[id] = {
+      id,
+      name,
+      duration,
+      category: i < 4 ? "Museum" : "Food",
+      cityId: "ny-test",
+      description: name,
+      lat: 40.72,
+      lng: -74,
+      open: 0,
+      close: 24,
+      cost: 10,
+      tags: [],
+      image: "photo.jpg",
+    };
+    return {
+      id,
+      placeId: id,
+      start: 540 + i * 90,
+      kind: "place",
+      duration,
+      travelMin: 0,
+      status: "pending",
+    };
+  });
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  await screen.findByLabelText("Start time");
+  expect(screen.queryByRole("button", { name: "Space out meals" })).toBeNull();
+  const budget = screen.getByRole("link", { name: /Budget/ });
+  expect(budget).toHaveTextContent("$60 est. of $2,000");
+  fireEvent.click(budget);
+  fireEvent.click(await screen.findByText("How is this calculated?"));
+  expect(screen.getByText("Estimated total").nextElementSibling).toHaveTextContent("$60");
+  expect(screen.getByText(/Listed restaurant/).parentElement).toHaveTextContent("$20");
+  expect(screen.getByText(/Listed admission/).parentElement).toHaveTextContent("$40");
+});
+
+it("maps the selected day and navigates to a chosen stop from the device location", async () => {
+  seedNYTrip();
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const trip = state.trips[0];
+  trip.endDate = "2027-06-13";
+  const activities = ["Visited museum", "Skipped shop", "Next park", "Dinner spot"].map(
+    (name, i) => {
+      const id = "day-map-" + i;
+      state.places[id] = {
+        id,
+        name,
+        duration: 45,
+        category: "Museum",
+        cityId: "ny-test",
+        description: name,
+        lat: 40 + i / 10,
+        lng: -74,
+        open: 0,
+        close: 24,
+        cost: 5,
+        tags: [],
+        image: "photo.jpg",
+      };
+      return {
+        id,
+        placeId: id,
+        start: 540 + i * 90,
+        kind: "place",
+        duration: 45,
+        travelMin: 0,
+        status: i === 0 ? "done" : i === 1 ? "skipped" : "pending",
+      };
+    },
+  );
+  trip.days.push({ date: trip.endDate, activities });
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  fireEvent.click(await screen.findByText("Day 1 map & directions"));
+  expect(screen.getByText(/Add a place to this day/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: /Day 2/ }));
+  expect(await screen.findByLabelText("Map of stops")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Day 2 map" })).toBeNull();
+  const destination = screen.getByLabelText("Navigation destination");
+  expect(destination).toHaveValue("day-map-2");
+  expect(destination.querySelectorAll("option")).toHaveLength(3);
+  fireEvent.change(destination, { target: { value: "day-map-3" } });
+  fireEvent.click(screen.getByRole("button", { name: /transit/i }));
+  const link = screen.getByRole("link", { name: "Navigate to Dinner spot in Google Maps" });
+  const params = new URL(link.getAttribute("href")!).searchParams;
+  expect(params.get("destination")).toBe("40.3,-74");
+  expect(params.has("origin")).toBe(false);
+  expect(params.get("dir_action")).toBe("navigate");
+  expect(params.get("travelmode")).toBe("transit");
+  fireEvent.click(screen.getByRole("link", { name: "Full map" }));
+  expect(await screen.findByText("Day 2 itinerary")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Transit" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByText("Day 2 itinerary"));
+  expect(await screen.findByRole("tab", { name: /Day 2/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+it.each([1, 2])(
+  "shows the planned count of %i travelers even with one group member",
+  async (travelers) => {
+    seedNYTrip();
+    const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+    state.trips[0].travelers = travelers;
+    state.trips[0].group = {
+      members: [{ id: "me", name: "You", role: "organizer", color: "chart-1" }],
+      inviteCode: "TEST",
+      suggestions: [],
+      finalized: false,
+    };
+    localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+    visit("/trip/ny-trip/itinerary");
+    expect(
+      await screen.findByText(travelers === 1 ? "1 traveler" : "2 travelers"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("1 travelers")).toBeNull();
+    const group = screen.getByRole("link", { name: /Group/ });
+    expect(group).toHaveTextContent(`${travelers} traveler`);
+    expect(group).toHaveAttribute("href", "/trip/ny-trip/group");
+  },
+);
+
+it("finds a show in Explore and schedules a location on the chosen day", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const t = state.trips[0];
+  t.name = "NYC with friends";
+  t.status = "planned";
+  t.startDate = t.days[0].date = "2099-06-12";
+  t.endDate = "2099-06-13";
+  t.days.push({ date: t.endDate, startHour: 11, activities: [] });
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/explore");
+  fireEvent.click(await screen.findByText("Movie & TV filming locations"));
+  fireEvent.change(screen.getByLabelText("Search movies and shows"), {
+    target: { value: "friends" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  expect(screen.getByText("Friends apartment exterior")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Add to trip"));
+  fireEvent.click(screen.getByRole("button", { name: /Day 2 · June 13/ }));
+  const result = read();
+  const trip = result.trips[0];
+  expect(trip.days[0]).toEqual(t.days[0]);
+  const stop = trip.days[1].activities[0];
+  expect(stop.start).toBe(660);
+  expect(result.places[stop.placeId]).toMatchObject({
+    cityId: "ny-test",
+    film: { title: "Friends" },
+  });
+  expect(trip.places[0].placeId).toBe(stop.placeId);
+  fireEvent.click(screen.getByText("Add to trip"));
+  expect(screen.getByText("Already added to Day 2")).toBeInTheDocument();
+});
+
+it("adds a filming location directly to must-visits", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.click(await screen.findByText("Movie & TV filming locations"));
+  fireEvent.click(screen.getByText("Gossip Girl"));
+  expect(screen.getByText("Grand Central Terminal")).toBeInTheDocument();
+  fireEvent.click(screen.getAllByText("Add to must-visits")[0]!);
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(state.places[state.trips[0].places[0].placeId].film.title).toBe("Gossip Girl");
+  expect(screen.getByText("Added")).toBeDisabled();
+});
+
+it("adds a filming stop through the day's Add menu", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/itinerary");
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  fireEvent.click(screen.getByText("Movie & TV filming locations"));
+  fireEvent.click(screen.getByText("Only Murders in the Building"));
+  fireEvent.click(screen.getByRole("button", { name: "Add to Day 1" }));
+  expect(screen.getByText("The Belnord")).toBeInTheDocument();
+  expect(screen.getByText(/Only Murders in the Building · The exterior/)).toBeInTheDocument();
+});
+
+it("uses live search for other titles and limits trip results to nearby locations", async () => {
+  seedNYTrip();
+  filmApi.session.mockResolvedValueOnce({ user: null, ai: true });
+  const spot = {
+    id: "live-spot",
+    name: "Local scene",
+    cityId: "pending:New York|United States",
+    lat: 40.72,
+    lng: -74,
+    film: { title: "Test Series", kind: "TV", scene: "Opening scene" },
+    source: "ai",
+  };
+  filmApi.search.mockResolvedValueOnce({
+    title: "Test Series",
+    places: [spot, { ...spot, id: "far", name: "Distant scene", lat: 51.5, lng: 0 }],
+  });
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.click(await screen.findByText("Movie & TV filming locations"));
+  fireEvent.change(screen.getByLabelText("Search movies and shows"), {
+    target: { value: "Test Series" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  expect(await screen.findByText("Local scene")).toBeInTheDocument();
+  expect(screen.queryByText("Distant scene")).toBeNull();
+  expect(filmApi.search).toHaveBeenCalledWith("Test Series", "New York, United States");
+});
+
+it("previews six hidden gems, then filters the full list and keeps filters when viewing a place", async () => {
+  seedNYTrip();
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  for (let i = 1; i <= 9; i++) {
+    const id = "gem-" + i;
+    state.places[id] = {
+      id,
+      name: "Spot " + i,
+      category: i % 2 ? "Nature" : "Museum",
+      cityId: "ny-test",
+      lat: 40.7,
+      lng: -74,
+      image: "gem.jpg",
+      open: 8,
+      close: 20,
+      description: i === 7 ? "SoHo garden" : "Other",
+      tags: i === 9 ? [] : ["Hidden gems"],
+      duration: i === 7 ? 45 : 90,
+      cost: i > 5 ? 0 : 25,
+    };
+  }
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/explore");
+  const more = await screen.findByRole("link", { name: "View more" });
+  expect(screen.getAllByRole("button", { name: /View Spot/ })).toHaveLength(6);
+  fireEvent.click(more);
+  expect(await screen.findByText("8 of 8 places")).toBeInTheDocument();
+  expect(screen.queryByText("Spot 9")).toBeNull();
+  fireEvent.change(screen.getByLabelText("City"), { target: { value: "ny-test" } });
+  fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Nature" } });
+  expect(screen.getByText("4 of 8 places")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Price per person"), { target: { value: "free" } });
+  fireEvent.change(screen.getByLabelText("Visit length"), { target: { value: "short" } });
+  fireEvent.change(screen.getByLabelText("Search hidden gems"), { target: { value: "soho" } });
+  expect(screen.getByText("1 of 8 places")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "View Spot 7" }));
+  expect(screen.getByRole("dialog", { name: "Spot 7" })).toBeInTheDocument();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.getByLabelText("Search hidden gems")).toHaveValue("soho");
+  fireEvent.click(screen.getByText("Saved only"));
+  expect(screen.getByText("No matching gems")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Clear filters"));
+  expect(screen.getByText("8 of 8 places")).toBeInTheDocument();
+});
