@@ -1,6 +1,13 @@
-import { useMemo, useState } from "react";
+import { HiddenGemList } from "@/components/app/HiddenGemList";
+import { FilmingBoard } from "@/components/app/FilmingBoard";
+import { PopupBoard } from "@/components/app/PopupBoard";
+import { matchesPlace } from "@/services/place-search";
+import { VenueResults } from "@/components/app/VenueResults";
+import { useVenues } from "@/lib/use-venues";
+import { toast } from "sonner";
+import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Clapperboard, Gem, Globe2, Heart, Loader2, MapPin, Search } from "lucide-react";
+import { ArrowRight, Gem, Globe2, Heart, Loader2, MapPin, Search } from "lucide-react";
 import { useCitySearch, useOpenCity, useRegistry } from "@/lib/hooks";
 import { DestinationCard, PlaceRow, SaveHeart } from "@/components/app/cards";
 import { Chip, Page, SectionHeading, pillButton, inputCls } from "@/components/app/ui";
@@ -11,6 +18,14 @@ import type { Interest } from "@/lib/types";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/explore")({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { q?: string; address?: string; category?: string; popups?: boolean } => ({
+    ...(s["popups"] === true || s["popups"] === "true" ? { popups: true } : {}),
+    ...(typeof s["q"] === "string" ? { q: s["q"].slice(0, 120) } : {}),
+    ...(typeof s["address"] === "string" ? { address: s["address"].slice(0, 200) } : {}),
+    ...(typeof s["category"] === "string" ? { category: s["category"] } : {}),
+  }),
   head: () => seo("Explore", "Discover destinations, hidden gems and famous filming locations."),
   component: Explore,
 });
@@ -27,37 +42,37 @@ const CATS: Interest[] = [
 ];
 
 function Explore() {
-  const [q, setQ] = useState("");
+  const initial = Route.useSearch();
+  const [q, setQ] = useState(initial.q ?? "");
   const [cat, setCat] = useState<Interest | null>(null);
   const query = q.trim().toLowerCase();
   const app = useApp();
   useRegistry();
   const navigate = useNavigate();
   const world = useCitySearch(q);
+  const search = useVenues(q);
+  const venues =
+    cat === "Shopping"
+      ? { ...search, hits: search.hits.filter((v) => v.category === "Shopping") }
+      : search;
   const { open, busy } = useOpenCity();
   const cities = allCities();
   const places = Object.values(app.state.places);
-  const filteredCities = useMemo(
-    () =>
-      cities.filter(
-        (c) =>
-          (!cat || c.tags.includes(cat)) &&
-          (!query || `${c.name} ${c.country} ${c.region}`.toLowerCase().includes(query)),
-      ),
-    [cat, query, cities.length],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
-  const filteredPlaces = useMemo(
-    () =>
-      query
-        ? places
-            .filter(
-              (p) =>
-                p.name.toLowerCase().includes(query) || p.category.toLowerCase().includes(query),
-            )
-            .slice(0, 8)
-        : [],
-    [query, places.length],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  const filteredCities = cities.filter(
+    (c) =>
+      (!cat || c.tags.includes(cat)) &&
+      (!query || `${c.name} ${c.country} ${c.region}`.toLowerCase().includes(query)),
+  );
+  const filteredPlaces = query
+    ? places
+        .filter(
+          (p) =>
+            !venues.hits.some((v) => v.id === p.id) &&
+            (cat !== "Shopping" || p.category === "Shopping") &&
+            matchesPlace(p, q),
+        )
+        .slice(0, 8)
+    : [];
   const worldResults = (world.data ?? []).filter(
     (g) =>
       !cities.some((c) => c.name.toLowerCase() === g.name.toLowerCase() && c.country === g.country),
@@ -73,7 +88,7 @@ function Explore() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search cities, countries, places…"
+          placeholder="Search cities, stores, cafés and landmarks…"
           aria-label="Search destinations"
           className={`${inputCls} pl-12`}
         />
@@ -89,6 +104,42 @@ function Explore() {
         ))}
       </div>
 
+      {(!query || /^(?:nyc |new york )?pop[ -]?ups?$/.test(query)) && (
+        <PopupBoard key={query} initialOpen={!!initial.popups || !!query} />
+      )}
+      {!query && <FilmingBoard />}
+      <VenueResults
+        search={venues}
+        initialAddress={q === initial.q ? initial.address : undefined}
+        initialCategory={initial.category}
+      />
+      {query.length === 1 && (
+        <p role="status" className="mt-4 text-sm">
+          Type at least 2 characters to search worldwide.
+        </p>
+      )}
+      {query.length >= 2 && !world.isFetching && world.isError && (
+        <p role="alert" className="mt-4 text-sm">
+          City search is unavailable.{" "}
+          <button className="font-bold text-primary underline" onClick={world.retry}>
+            Try again
+          </button>
+        </p>
+      )}
+      {query.length >= 2 &&
+        !world.isFetching &&
+        !world.isError &&
+        !venues.loading &&
+        !venues.failed &&
+        !venues.hits.length &&
+        !worldResults.length &&
+        !filteredCities.length &&
+        !filteredPlaces.length && (
+          <p role="status" className="mt-4 text-sm">
+            No matches for “{q}”. Try a different spelling or include the city
+            {cat ? " or clear the category filter" : ""}.
+          </p>
+        )}
       {query.length >= 2 && (world.isFetching || worldResults.length > 0) && (
         <section className="mt-6">
           <SectionHeading title="Anywhere in the world" icon={<Globe2 className="h-5 w-5" />} />
@@ -104,7 +155,11 @@ function Explore() {
                 key={g.geoId}
                 disabled={busy !== null}
                 onClick={async () => {
-                  const cid = await open(g);
+                  const cid = await open(g).catch(() => null);
+                  if (!cid) {
+                    toast.error("Couldn’t load this city. Select it again to retry.");
+                    return;
+                  }
                   void navigate({ to: "/destination/$id", params: { id: cid } });
                 }}
                 className="tap flex items-center gap-3 rounded-3xl bg-card p-3 text-left shadow-soft"
@@ -162,23 +217,6 @@ function Explore() {
         />
       )}
 
-      <Link
-        to="/explore/filming"
-        className="tap mt-6 flex items-center gap-4 rounded-3xl bg-gradient-to-r from-foreground to-sea-strong p-5 text-background shadow-lift"
-      >
-        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-sea">
-          <Clapperboard className="h-6 w-6" />
-        </span>
-        <span className="flex-1">
-          <span className="block font-display text-xl font-semibold">
-            Movie & TV filming locations
-          </span>
-          <span className="block text-sm opacity-80">
-            Search any movie or show, then plan a trip around it
-          </span>
-        </span>
-      </Link>
-
       {filteredCities.length > 0 && (
         <section className="mt-8">
           <SectionHeading
@@ -217,22 +255,17 @@ function Explore() {
             icon={<Gem className="h-5 w-5" />}
             subtitle="Quieter spots from cities you've explored"
           />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {gems.map((p) => (
-              <PlaceRow
-                key={p.id}
-                place={p}
-                badge={<span>{getCity(p.cityId)?.name}</span>}
-                right={
-                  <SaveHeart
-                    refId={p.id}
-                    kind={p.category === "Food" ? "restaurant" : "attraction"}
-                    className="bg-secondary"
-                  />
-                }
-              />
-            ))}
-          </div>
+          <HiddenGemList places={gems.slice(0, 6)} />
+          {gems.length > 6 && (
+            <div className="mt-4 flex justify-center">
+              <Link
+                to="/explore/hidden-gems"
+                className={pillButton({ variant: "outline", size: "sm" })}
+              >
+                View more <ArrowRight className="size-4" />
+              </Link>
+            </div>
+          )}
         </section>
       )}
     </Page>

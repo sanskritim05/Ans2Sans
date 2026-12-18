@@ -21,6 +21,7 @@ import { Route as TripsRouteImport } from './routes/trips'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as DestinationIdRouteImport } from './routes/destination.$id'
 import { Route as ExploreFilmingRouteImport } from './routes/explore_.filming'
+import { Route as ExploreHiddenGemsRouteImport } from './routes/explore_.hidden-gems'
 import { Route as JoinCodeRouteImport } from './routes/join.$code'
 import { Route as TripIdActiveRouteImport } from './routes/trip.$id.active'
 import { Route as TripIdAssistantRouteImport } from './routes/trip.$id.assistant'
@@ -94,6 +95,11 @@ const DestinationIdRoute = DestinationIdRouteImport.update({
 const ExploreFilmingRoute = ExploreFilmingRouteImport.update({
   id: '/explore_/filming',
   path: '/explore/filming',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExploreHiddenGemsRoute = ExploreHiddenGemsRouteImport.update({
+  id: '/explore_/hidden-gems',
+  path: '/explore/hidden-gems',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JoinCodeRoute = JoinCodeRouteImport.update({
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/welcome': typeof WelcomeRoute
   '/destination/$id': typeof DestinationIdRoute
   '/explore/filming': typeof ExploreFilmingRoute
+  '/explore/hidden-gems': typeof ExploreHiddenGemsRoute
   '/join/$code': typeof JoinCodeRoute
   '/trip/$id/active': typeof TripIdActiveRoute
   '/trip/$id/assistant': typeof TripIdAssistantRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/welcome': typeof WelcomeRoute
   '/destination/$id': typeof DestinationIdRoute
   '/explore/filming': typeof ExploreFilmingRoute
+  '/explore/hidden-gems': typeof ExploreHiddenGemsRoute
   '/join/$code': typeof JoinCodeRoute
   '/trip/$id/active': typeof TripIdActiveRoute
   '/trip/$id/assistant': typeof TripIdAssistantRoute
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   '/welcome': typeof WelcomeRoute
   '/destination/$id': typeof DestinationIdRoute
   '/explore_/filming': typeof ExploreFilmingRoute
+  '/explore_/hidden-gems': typeof ExploreHiddenGemsRoute
   '/join/$code': typeof JoinCodeRoute
   '/trip/$id/active': typeof TripIdActiveRoute
   '/trip/$id/assistant': typeof TripIdAssistantRoute
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/destination/$id'
     | '/explore/filming'
+    | '/explore/hidden-gems'
     | '/join/$code'
     | '/trip/$id/active'
     | '/trip/$id/assistant'
@@ -295,6 +305,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/destination/$id'
     | '/explore/filming'
+    | '/explore/hidden-gems'
     | '/join/$code'
     | '/trip/$id/active'
     | '/trip/$id/assistant'
@@ -323,6 +334,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/destination/$id'
     | '/explore_/filming'
+    | '/explore_/hidden-gems'
     | '/join/$code'
     | '/trip/$id/active'
     | '/trip/$id/assistant'
@@ -352,6 +364,7 @@ export interface RootRouteChildren {
   WelcomeRoute: typeof WelcomeRoute
   DestinationIdRoute: typeof DestinationIdRoute
   ExploreFilmingRoute: typeof ExploreFilmingRoute
+  ExploreHiddenGemsRoute: typeof ExploreHiddenGemsRoute
   JoinCodeRoute: typeof JoinCodeRoute
   TripIdActiveRoute: typeof TripIdActiveRoute
   TripIdAssistantRoute: typeof TripIdAssistantRoute
@@ -452,6 +465,13 @@ declare module '@tanstack/react-router' {
       path: '/explore/filming'
       fullPath: '/explore/filming'
       preLoaderRoute: typeof ExploreFilmingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/explore_/hidden-gems': {
+      id: '/explore_/hidden-gems'
+      path: '/explore/hidden-gems'
+      fullPath: '/explore/hidden-gems'
+      preLoaderRoute: typeof ExploreHiddenGemsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/join/$code': {
@@ -568,6 +588,7 @@ const rootRouteChildren: RootRouteChildren = {
   WelcomeRoute: WelcomeRoute,
   DestinationIdRoute: DestinationIdRoute,
   ExploreFilmingRoute: ExploreFilmingRoute,
+  ExploreHiddenGemsRoute: ExploreHiddenGemsRoute,
   JoinCodeRoute: JoinCodeRoute,
   TripIdActiveRoute: TripIdActiveRoute,
   TripIdAssistantRoute: TripIdAssistantRoute,
