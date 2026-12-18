@@ -1,8 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import welcomeImage from "@/assets/welcome.jpg";
-import { Camera, Map, Sparkles } from "lucide-react";
+import { useRef } from "react";
+import { ArrowRight, Camera, Map, Sparkles, X } from "lucide-react";
 import { Logo } from "@/components/app/Logo";
-import { Bubbles, Wave } from "@/components/app/whimsy";
 import { pillButton } from "@/components/app/ui";
 import { seo } from "@/lib/seo";
 
@@ -19,66 +18,58 @@ export const Route = createFileRoute("/welcome")({
 
 function Welcome() {
   const { next } = Route.useSearch();
+  const guide = useRef<HTMLDialogElement>(null);
+  const redirect = next ? { next } : {};
   return (
-    <main className="relative flex min-h-screen flex-col lg:flex-row">
-      <div className="relative h-[56vh] lg:h-auto lg:flex-1">
-        <img
-          src={welcomeImage}
-          alt="Traveler overlooking a green valley at sunrise"
-          className="h-full w-full object-cover"
-        />
-        <div className="photo-fade absolute inset-0 lg:hidden" />
-        <Bubbles />
-        <Link to="/welcome" className="absolute left-5 top-6" aria-label="Ans2Sans">
-          <Logo withName light />
+    <main className="travel-gradient flex min-h-svh flex-col px-5 sm:px-12">
+      <header className="mx-auto flex w-full max-w-7xl items-center justify-between py-6 sm:py-8">
+        <Logo />
+        <Link
+          to="/auth"
+          search={{ mode: "login", ...redirect }}
+          className="tap rounded-full border border-foreground/40 px-6 py-2.5 text-sm font-bold hover:bg-card/50"
+        >
+          Log in
         </Link>
-        <Wave className="absolute -bottom-px left-0 lg:hidden" />
-      </div>
-      <section className="page-enter relative flex flex-1 flex-col justify-center bg-background px-6 pb-10 pt-6 lg:max-w-xl lg:px-14">
-        <span
-          className="washi absolute -top-3 left-10 h-5 w-24 -rotate-6 rounded-sm lg:hidden"
+      </header>
+      <section className="page-enter mx-auto flex flex-1 flex-col items-center justify-center pb-20 pt-6 text-center">
+        <svg
           aria-hidden
-        />
-        <h1 className="mt-1 text-5xl font-semibold leading-[1.05] tracking-tight">
+          viewBox="0 0 180 64"
+          className="mb-5 w-36 text-sea sm:w-44"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path strokeDasharray="4 6" d="M4 47C37 4 91 20 77 41C61 65 37 22 78 29S111 63 141 27" />
+          <path fill="currentColor" d="M129 16 174 4 151 40 148 23Z" />
+          <path stroke="floralwhite" d="m148 23 21-16" />
+        </svg>
+        <h1 className="text-[clamp(2.35rem,10.7vw,6.75rem)] font-medium leading-[1.03] tracking-[-0.055em] text-sea-strong">
           Go places.
           <br />
-          <em className="squiggle text-primary-strong">Make memories.</em>
+          <em className="text-primary">Make memories.</em>
         </h1>
-        <ul className="mt-7 space-y-3 text-sm font-semibold text-muted-foreground">
-          <li className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary-strong">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            Swipe your way to a trip built around you
-          </li>
-          <li className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-sea-soft text-sea-strong">
-              <Map className="h-4 w-4" />
-            </span>
-            Day-by-day plans with maps, weather & budget
-          </li>
-          <li className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-butter text-foreground">
-              <Camera className="h-4 w-4" />
-            </span>
-            Photo check-ins that become a scrapbook
-          </li>
-        </ul>
-        <div className="mt-8 grid gap-3">
+        <p className="mt-6 max-w-md text-balance text-base leading-relaxed sm:text-lg">
+          Plan a trip around what you love and turn your travel photos into a digital scrapbook.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
           <Link
             to="/auth"
-            search={{ mode: "signup", ...(next ? { next } : {}) }}
-            className={pillButton({ size: "lg" })}
+            search={{ mode: "signup", ...redirect }}
+            className={pillButton({ size: "lg" }) + " group"}
           >
-            Get Started! It's free
+            Start for free{" "}
+            <ArrowRight className="size-5 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
           </Link>
-          <Link
-            to="/auth"
-            search={{ mode: "login", ...(next ? { next } : {}) }}
-            className={pillButton({ size: "lg", variant: "outline" })}
+          <button
+            onClick={() => guide.current?.showModal()}
+            className="tap py-3 font-bold underline decoration-sea/50 underline-offset-4 hover:text-primary"
           >
-            Log In
-          </Link>
+            How it works
+          </button>
         </div>
         {next?.startsWith("/join/") && (
           <p className="mt-4 rounded-2xl bg-sea-soft px-4 py-3 text-sm font-bold">
@@ -86,6 +77,64 @@ function Welcome() {
           </p>
         )}
       </section>
+      <dialog
+        ref={guide}
+        aria-labelledby="guide-title"
+        className="m-auto w-[min(92vw,29rem)] rounded-3xl bg-card p-7 text-foreground shadow-lift backdrop:bg-overlay/40"
+      >
+        <div className="flex items-center justify-between">
+          <h2 id="guide-title" className="text-3xl font-medium">
+            How it works
+          </h2>
+          <button
+            aria-label="Close"
+            className="tap rounded-full p-2 hover:bg-secondary"
+            onClick={() => guide.current?.close()}
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+        <ol className="my-7 space-y-5">
+          {[
+            {
+              Icon: Sparkles,
+              label: "Pick your favorites",
+              detail: "Choose a destination and swipe through places that match your interests.",
+              tone: "bg-primary-soft text-primary",
+            },
+            {
+              Icon: Map,
+              label: "Build your itinerary",
+              detail: "Adjust each day’s route with maps, weather forecasts and cost estimates.",
+              tone: "bg-sea-soft text-sea",
+            },
+            {
+              Icon: Camera,
+              label: "Collect memories",
+              detail:
+                "Check in with photos along the way. Your scrapbook opens the day after you get home.",
+              tone: "bg-peach",
+            },
+          ].map(({ Icon, label, detail, tone }) => (
+            <li key={label} className="flex gap-4">
+              <span className={"h-fit rounded-xl p-3 " + tone}>
+                <Icon className="size-5" />
+              </span>
+              <div>
+                <strong>{label}</strong>
+                <p className="mt-1 text-sm text-muted-foreground">{detail}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <Link
+          to="/auth"
+          search={{ mode: "signup", ...redirect }}
+          className={pillButton() + " w-full"}
+        >
+          Start for free <ArrowRight className="size-4" />
+        </Link>
+      </dialog>
     </main>
   );
 }

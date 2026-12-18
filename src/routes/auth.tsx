@@ -3,7 +3,6 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/app/Logo";
-import { Bubbles } from "@/components/app/whimsy";
 import { Field, inputCls, pillButton } from "@/components/app/ui";
 import { emptyState, migrate, useApp } from "@/lib/store";
 import { loadStateFn, logInFn, signUpFn } from "@/server/fns";
@@ -85,7 +84,6 @@ function Auth() {
 
   return (
     <main className="page-enter relative mx-auto flex min-h-screen max-w-md flex-col px-6 py-6">
-      <Bubbles className="opacity-70" />
       <Link
         to="/welcome"
         search={next ? { next } : {}}
@@ -94,12 +92,12 @@ function Auth() {
       >
         <ChevronLeft className="h-5 w-5" />
       </Link>
-      <Logo withName className="mt-8" />
+      <Logo className="mt-8" />
       <h1 className="mt-6 text-4xl font-semibold tracking-tight">
         {mode === "signup" ? "Create your account" : "Welcome back"}
       </h1>
       <p className="mt-1 text-muted-foreground">
-        {mode === "signup" ? "Your next adventure is one step away." : "The sea missed you."}
+        {mode === "signup" ? "Your next adventure is one step away." : "Sign in to pick up where you left off."}
       </p>
 
       <form onSubmit={submit} noValidate className="relative mt-8 space-y-4">

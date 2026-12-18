@@ -48,7 +48,7 @@ export function SideNav() {
   return (
     <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r bg-card/75 p-5 backdrop-blur-md lg:flex">
       <Link to="/" className="mb-8" aria-label="Ans2Sans home">
-        <Logo withName />
+        <Logo />
       </Link>
       <ul className="space-y-1">
         {tabs.map(({ to, label, icon: Icon }) => (

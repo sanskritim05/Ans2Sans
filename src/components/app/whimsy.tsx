@@ -81,31 +81,6 @@ export function Burst({ trigger, count = 16 }: { trigger: number; count?: number
   );
 }
 
-/** Soft floating bubbles for hero areas. */
-export function Bubbles({ className }: { className?: string }) {
-  const bubbles = [
-    { s: 46, l: "8%", t: "18%", d: "0s" },
-    { s: 22, l: "22%", t: "62%", d: "1.2s" },
-    { s: 34, l: "78%", t: "24%", d: "0.6s" },
-    { s: 16, l: "88%", t: "66%", d: "2s" },
-    { s: 26, l: "55%", t: "10%", d: "1.6s" },
-  ];
-  return (
-    <div
-      className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)}
-      aria-hidden
-    >
-      {bubbles.map((b, i) => (
-        <span
-          key={i}
-          className="bubble"
-          style={{ width: b.s, height: b.s, left: b.l, top: b.t, animationDelay: b.d }}
-        />
-      ))}
-    </div>
-  );
-}
-
 /** Wavy divider, e.g. at the bottom of a photo. */
 export function Wave({
   className,

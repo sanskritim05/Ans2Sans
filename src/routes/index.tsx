@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import heroImage from "@/assets/hero.jpg";
 import {
   ArrowRight,
   CalendarHeart,
@@ -13,7 +12,6 @@ import {
 } from "lucide-react";
 import { FutureTrips } from "@/components/app/FutureTrips";
 import { Logo } from "@/components/app/Logo";
-import { Bubbles, Wave } from "@/components/app/whimsy";
 import { NotificationBell } from "@/components/app/NotificationBell";
 import { Avatar } from "@/components/app/Nav";
 import { TripCard, TripLink } from "@/components/app/cards";
@@ -47,6 +45,7 @@ function Home() {
   const upcoming = trips
     .filter((t) => tripPhase(t, today) === "upcoming")
     .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const upcomingCity = getCity(upcoming?.cityId);
   const drafts = trips.filter((t) => t.status === "draft");
   const first = state.user?.name.split(" ")[0] ?? "traveler";
 
@@ -54,7 +53,7 @@ function Home() {
     <Page wide>
       <header className="flex items-center justify-between">
         <Link to="/" className="lg:invisible" aria-label="Ans2Sans home">
-          <Logo withName size="sm" />
+          <Logo size="sm" />
         </Link>
         <div className="flex items-center gap-2">
           <NotificationBell />
@@ -64,103 +63,64 @@ function Home() {
         </div>
       </header>
 
-      <section className="mt-7">
+      <section className="travel-gradient mt-7 rounded-3xl px-6 py-10 sm:p-14">
         <p className="font-script text-2xl text-sea-strong">Hey, {first}!</p>
-        <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">
-          Where to <em className="squiggle text-primary-strong">next?</em>
+        <h1 className="mt-2 text-5xl font-medium leading-tight tracking-tight sm:text-6xl">
+          Where to <em className="text-primary">next?</em>
         </h1>
-        <p className="mt-2 text-muted-foreground">
-          Sunshine, sea breeze & a plan that feels like you.
-        </p>
-      </section>
-
-      <section className="relative mt-6">
-        <span
-          className="washi absolute -top-2 left-8 z-10 h-5 w-20 -rotate-6 rounded-sm"
-          aria-hidden
-        />
-        <div className="relative overflow-hidden rounded-3xl shadow-lift">
-          <img
-            src={heroImage}
-            alt="Hot air balloons over a valley at sunrise"
-            className="h-72 w-full object-cover sm:h-80"
-          />
-          <div className="photo-fade absolute inset-0" />
-          <Bubbles />
-          <div className="absolute inset-x-0 bottom-0 p-6 text-on-photo">
-            <h2 className="text-3xl font-semibold leading-tight">Ready for your next adventure?</h2>
-            <p className="mb-4 mt-1 text-sm font-semibold opacity-90">
-              Let's turn your travel dreams into a plan.
-            </p>
-            <Link to="/create-trip" className={pillButton({ size: "lg" })}>
-              Plan a New Trip <Plane className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
+        <Link to="/create-trip" className={pillButton({ size: "lg" }) + " group mt-7"}>
+          Plan a new trip{" "}
+          <Plane className="h-4 w-4 motion-safe:transition-transform motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:translate-x-1" />
+        </Link>
       </section>
 
       {active && <ActiveCard tripId={active.id} />}
 
-      <section className="mt-10">
-        <SectionHeading title="Your Next Adventure" icon={<Plane className="h-5 w-5" />} />
-        {upcoming ? (
-          (() => {
-            const city = getCity(upcoming.cityId);
-            return (
-              <article className="overflow-hidden rounded-3xl bg-card shadow-soft">
-                <div className="relative h-52 sm:h-64">
-                  <img
-                    src={city?.image}
-                    alt={city?.name}
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
-                  <div className="photo-fade absolute inset-0" />
-                  <span className="absolute left-4 top-4 rounded-full bg-on-photo/90 px-3 py-1 text-xs font-bold text-primary-strong">
-                    Upcoming
-                  </span>
-                  <div className="absolute bottom-4 left-4 text-on-photo">
-                    <h3 className="text-3xl font-semibold">
-                      {city?.name}, {city?.country}
-                    </h3>
-                    <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      <CalendarHeart className="h-4 w-4" />
-                      {formatRange(upcoming.startDate, upcoming.endDate)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 p-4">
-                  <div className="flex flex-1 gap-3">
-                    <Stat
-                      n={daysUntil(upcoming.startDate, today)}
-                      label="days to go"
-                      tone="bg-sea-soft"
-                    />
-                    <Stat
-                      n={tripLength(upcoming.startDate, upcoming.endDate)}
-                      label="day trip"
-                      tone="bg-primary-soft"
-                    />
-                  </div>
-                  <TripLink trip={upcoming} view="itinerary" className={pillButton()}>
-                    View Itinerary <ArrowRight className="h-4 w-4" />
-                  </TripLink>
-                </div>
-              </article>
-            );
-          })()
-        ) : (
-          <EmptyState
-            icon={<Plane className="h-6 w-6" />}
-            title="No trips yet!"
-            body="Let's plan your very first adventure together."
-          >
-            <Link to="/create-trip" className={pillButton()}>
-              Plan my first trip
-            </Link>
-          </EmptyState>
-        )}
-      </section>
+      {upcoming && (
+        <section className="mt-10">
+          <SectionHeading title="Your Next Adventure" icon={<Plane className="h-5 w-5" />} />
+          <article className="overflow-hidden rounded-3xl bg-card shadow-soft">
+            <div className="relative h-52 sm:h-64">
+              <img
+                src={upcomingCity?.image}
+                alt={upcomingCity?.name}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+              <div className="photo-fade absolute inset-0" />
+              <span className="absolute left-4 top-4 rounded-full bg-on-photo/90 px-3 py-1 text-xs font-bold text-primary-strong">
+                Upcoming
+              </span>
+              <div className="absolute bottom-4 left-4 text-on-photo">
+                <h3 className="text-3xl font-semibold">
+                  {upcomingCity?.name}, {upcomingCity?.country}
+                </h3>
+                <p className="flex items-center gap-1.5 text-sm font-semibold">
+                  <CalendarHeart className="h-4 w-4" />
+                  {formatRange(upcoming.startDate, upcoming.endDate)}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 p-4">
+              <div className="flex flex-1 gap-3">
+                <Stat
+                  n={daysUntil(upcoming.startDate, today)}
+                  label="days to go"
+                  tone="bg-sea-soft"
+                />
+                <Stat
+                  n={tripLength(upcoming.startDate, upcoming.endDate)}
+                  label="day trip"
+                  tone="bg-primary-soft"
+                />
+              </div>
+              <TripLink trip={upcoming} view="itinerary" className={pillButton()}>
+                View Itinerary <ArrowRight className="h-4 w-4" />
+              </TripLink>
+            </div>
+          </article>
+        </section>
+      )}
 
       {drafts.length > 0 && (
         <section className="mt-10">

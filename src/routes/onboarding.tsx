@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/app/Logo";
 import { ChoiceCards, StepSlider } from "@/components/app/pickers";
-import { Bubbles, Burst } from "@/components/app/whimsy";
+import { Burst } from "@/components/app/whimsy";
 import { pillButton } from "@/components/app/ui";
 import {
   BUDGET_STOPS,
@@ -86,7 +86,7 @@ const STEPS: Step[] = [
   },
   {
     title: "How do you like to get around?",
-    hint: "We'll plan routes and travel times around this.",
+    hint: "Pick as many as you like. You can change them for each trip.",
     render: (p, set) => (
       <ChoiceCards
         options={TRANSPORT_CHOICES}
@@ -150,7 +150,7 @@ function Onboarding() {
         (e.target as HTMLInputElement).type !== "range"
       )
         return;
-      if (e.key === "Enter" && !done) go(1);
+      if (e.key === "Enter" && e.target === document.body && !done && !e.repeat) go(1);
       if (e.key === "Escape" && step > 0) go(-1);
     };
     window.addEventListener("keydown", onKey);
@@ -159,9 +159,8 @@ function Onboarding() {
 
   return (
     <main className="relative mx-auto flex min-h-screen max-w-2xl flex-col px-6 pb-10 pt-6">
-      <Bubbles className="opacity-60" />
       <div className="relative flex items-center justify-between">
-        <Logo withName size="sm" />
+        <Logo size="sm" />
         {!done && (
           <button
             onClick={() => finish(false)}

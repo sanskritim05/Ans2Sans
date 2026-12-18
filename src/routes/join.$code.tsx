@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarHeart, Loader2, MapPin, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Logo } from "@/components/app/Logo";
-import { Bubbles } from "@/components/app/whimsy";
 import { Page, pillButton } from "@/components/app/ui";
 import { getCity, registerCities } from "@/data/registry";
 import { formatRange } from "@/lib/dates";
@@ -76,7 +75,6 @@ function Join() {
             <div className="relative h-48">
               <img src={city?.image} alt={city?.name} className="h-full w-full object-cover" />
               <div className="photo-fade absolute inset-0" />
-              <Bubbles />
               <p className="absolute left-5 top-4 rounded-full bg-on-photo/90 px-3 py-1 text-xs font-extrabold text-primary-strong">
                 You're invited
               </p>
