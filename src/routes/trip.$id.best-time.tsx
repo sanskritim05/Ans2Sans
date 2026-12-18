@@ -1,3 +1,4 @@
+import { temperature, temperatureRange } from "@/lib/temperature";
 import { useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -75,7 +76,8 @@ const dots = (n: number, label: string) => (
 
 function BestTime() {
   const { id } = Route.useParams();
-  const { getTrip, updateTrip, today } = useApp();
+  const { state, getTrip, updateTrip, today } = useApp();
+  const unit = state.settings.temperatureUnit;
   const navigate = useNavigate();
   const trip = getTrip(id);
   const city = getCity(trip?.cityId);
@@ -149,7 +151,7 @@ function BestTime() {
           <p className="font-display text-4xl font-semibold">{MONTH_NAMES[best[0].month]}</p>
           <p className="mt-1 text-sm">
             {best[0].climate
-              ? `Highs around ${best[0].climate.max}°C, ~${best[0].climate.rainyDays} rainy days, ${best[0].climate.sunHours}h of sun a day. `
+              ? `Highs around ${temperature(best[0].climate.max, unit)}, ~${best[0].climate.rainyDays} rainy days, ${best[0].climate.sunHours}h of sun a day. `
               : ""}
             {best[0].crowd === 1
               ? "Quiet streets"
@@ -198,7 +200,7 @@ function BestTime() {
                   />
                   {r.climate && (
                     <span className="absolute inset-x-0 top-1 text-center text-[9px] font-bold">
-                      {r.climate.max}°
+                      {temperature(r.climate.max, unit)}
                     </span>
                   )}
                 </button>
@@ -232,7 +234,7 @@ function BestTime() {
                 key={r.month}
                 className="flex-1 rounded-t bg-peach"
                 style={{ height: `${((r.climate?.max ?? 0) / maxTemp) * 100}%` }}
-                title={`${r.climate?.max}°C`}
+                title={r.climate ? temperature(r.climate.max, unit) : undefined}
               />
             ))}
           </div>
@@ -268,7 +270,7 @@ function BestTime() {
                 {r.climate && (
                   <li className="flex items-center gap-1.5">
                     <Thermometer className="h-3.5 w-3.5 text-sea" />
-                    {r.climate.min}–{r.climate.max}°C
+                    {temperatureRange(r.climate.min, r.climate.max, unit)}
                   </li>
                 )}
                 {r.climate && (

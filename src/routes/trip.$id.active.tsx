@@ -1,3 +1,6 @@
+import { FilmingBoard } from "@/components/app/FilmingBoard";
+import { PopupBoard } from "@/components/app/PopupBoard";
+import { nearNYC } from "@/services/place-search";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Camera,
@@ -11,7 +14,7 @@ import {
   Check,
   Minus,
 } from "lucide-react";
-import { WEATHER_ICON } from "@/components/app/Weather";
+import { CurrentWeather, WeatherChip } from "@/components/app/Weather";
 import { crowdAt, crowdLabel } from "@/lib/crowds";
 import { useRoute, useTripWeather } from "@/lib/hooks";
 import { modeIcon } from "@/components/app/Timeline";
@@ -92,7 +95,7 @@ function Active() {
   const later = places.filter((a) => a.status === "pending" && a.id !== current?.id);
   const done = places.filter((a) => a.status !== "pending");
   const weather = wx[today];
-  const WI = weather ? WEATHER_ICON[weather.icon] : null;
+
   const ModeIcon = modeIcon[trip.transport];
   const travel =
     prevPlace && currentPlace
@@ -111,18 +114,12 @@ function Active() {
             {city?.name} · Day {di + 1} of {trip.days.length}
           </h1>
         </div>
-        {weather && WI && (
-          <div
-            className="rounded-2xl bg-card px-3 py-2 text-center shadow-soft"
-            title={`${weather.summary}. ${SERVICE_STATUS.weather}`}
-          >
-            <WI className="mx-auto h-5 w-5 text-sea" />
-            <p className="text-xs font-bold">
-              {weather.max}° / {weather.min}°
+        {weather && (
+          <div className="shrink-0 text-center">
+            <p className="text-xs font-bold text-muted-foreground">
+              {weather.source === "forecast" ? "Today’s high / low" : "Typical high / low"}
             </p>
-            <p className="text-[9px] text-muted-foreground">
-              {weather.source === "forecast" ? weather.summary : "typical"}
-            </p>
+            <WeatherChip w={weather} />
           </div>
         )}
       </div>
@@ -136,6 +133,9 @@ function Active() {
         <ProgressBar value={prog.pct} />
       </div>
 
+      {city && <CurrentWeather location={city} className="mt-4" />}
+      {city && nearNYC(city) && <PopupBoard />}
+      {city && day && <FilmingBoard trip={trip} dayIndex={di} />}
       {isFinal && (
         <Link
           to="/trip/$id/capsule"
@@ -200,7 +200,7 @@ function Active() {
             )}
             <div className="grid grid-cols-2 gap-3">
               <a
-                href={routeService.directionsUrl(currentPlace, trip.transport, prevPlace)}
+                href={routeService.directionsUrl(currentPlace, trip.transport)}
                 target="_blank"
                 rel="noreferrer"
                 className={pillButton({ variant: "outline", size: "lg" })}
@@ -238,7 +238,7 @@ function Active() {
           className={pillButton({ variant: "soft", size: "lg" })}
         >
           <Map className="h-5 w-5" />
-          View Map
+          Day {di + 1} map
         </Link>
       </div>
 

@@ -1,3 +1,5 @@
+import { seasonTemperature } from "@/lib/temperature";
+import { CurrentWeather } from "@/components/app/Weather";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   CalendarDays,
@@ -44,7 +46,7 @@ function Destination() {
   useRegistry();
   const city = getCity(id);
   const { places: ps, loading } = useCityPlaces(city?.id);
-  const { isSaved, toggleSave } = useApp();
+  const { state, isSaved, toggleSave } = useApp();
   if (!city) {
     return (
       <main className="mx-auto max-w-md px-6 py-16 text-center">
@@ -94,6 +96,7 @@ function Destination() {
             </Tag>
           ))}
         </div>
+        <CurrentWeather location={city} />
         <p className="text-lg leading-relaxed">{city.overview}</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Info icon={<Clock className="h-4 w-4" />} label="Ideal trip" value={city.idealDays} />
@@ -131,7 +134,7 @@ function Destination() {
                   {s.recommended && <Tag>Recommended</Tag>}
                 </div>
                 <p className="mt-1 text-sm">
-                  {s.weather}, {s.temp}
+                  {s.weather}, {seasonTemperature(s.temp, state.settings.temperatureUnit)}
                 </p>
                 <p className="text-xs text-muted-foreground">{s.highlight}</p>
               </Card>

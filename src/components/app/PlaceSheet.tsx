@@ -1,3 +1,4 @@
+import { CurrentWeather } from "@/components/app/Weather";
 import { useState } from "react";
 import { Clock, Lightbulb, MapPin, Users, Wallet } from "lucide-react";
 import { bestVisitTimes, crowdCurve, crowdLabel } from "@/lib/crowds";
@@ -28,6 +29,7 @@ export function PlaceDetails({
   return (
     <div className="space-y-3">
       <img src={place.image} alt={place.name} className="h-44 w-full rounded-2xl object-cover" />
+      <CurrentWeather location={place} />
       <p className="text-sm">{place.description}</p>
       {place.funFact && (
         <p className="flex gap-2 rounded-2xl bg-butter/70 p-3 text-sm">

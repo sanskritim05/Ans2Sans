@@ -25,7 +25,7 @@ function Profile() {
   const navigate = useNavigate();
   const u = state.user;
   const s = state.settings;
-  const setS = (k: keyof typeof s, v: boolean) =>
+  const setS = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) =>
     setState((x) => ({ ...x, settings: { ...x.settings, [k]: v } }));
   return (
     <Page>
@@ -61,6 +61,31 @@ function Profile() {
             </span>
           </p>
         </div>
+      </Card>
+      <Card className="mt-4">
+        <fieldset>
+          <legend className="font-bold">Temperature unit</legend>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Applies to current weather, forecasts and seasonal estimates.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-2xl bg-secondary p-1">
+            {(["C", "F"] as const).map((unit) => (
+              <label key={unit} className="cursor-pointer">
+                <input
+                  type="radio"
+                  className="peer sr-only"
+                  name="temperature"
+                  value={unit}
+                  checked={s.temperatureUnit === unit}
+                  onChange={() => setS("temperatureUnit", unit)}
+                />
+                <span className="flex min-h-11 items-center justify-center rounded-xl text-sm font-bold transition-colors peer-checked:bg-sea peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
+                  {unit === "C" ? "Celsius (°C)" : "Fahrenheit (°F)"}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </Card>
       <Card className="mt-4 space-y-3">
         <p className="font-bold">Notifications & privacy</p>

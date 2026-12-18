@@ -5,6 +5,7 @@
  *    ("typical"), until a forecast becomes available.
  *  - Monthly climate (temperature, rainy days, sunshine) powers Best Time to Travel.
  */
+import { z } from "zod";
 import { addDays, diffDays } from "@/lib/dates";
 import { timeoutSignal } from "./http";
 
@@ -61,8 +62,8 @@ function toDay(d: Daily, i: number, source: DayWeather["source"], date = d.time[
     code,
     icon,
     summary,
-    max: Math.round(d.temperature_2m_max[i] ?? 0),
-    min: Math.round(d.temperature_2m_min[i] ?? 0),
+    max: d.temperature_2m_max[i] ?? 0,
+    min: d.temperature_2m_min[i] ?? 0,
     precip,
     rainChance: chance,
     rainy,
@@ -74,6 +75,44 @@ async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { signal: timeoutSignal(15_000) });
   if (!res.ok) throw new Error(`Weather ${res.status}`);
   return res.json() as Promise<T>;
+}
+
+const currentSchema = z.object({
+  time: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+  temperature_2m: z.number(),
+  apparent_temperature: z.number(),
+  relative_humidity_2m: z.number(),
+  wind_speed_10m: z.number(),
+  weather_code: z.number().int(),
+  is_day: z.union([z.literal(0), z.literal(1)]),
+});
+
+/** Open-Meteo returns the local wall time at the requested coordinates. */
+export async function getCurrentWeather(lat: number, lng: number, signal?: AbortSignal) {
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lng),
+    current:
+      "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m",
+    timezone: "auto",
+    forecast_days: "1",
+  });
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, {
+    signal: timeoutSignal(10000, signal),
+  });
+  if (!res.ok) throw new Error(`Weather ${res.status}`);
+  const w = currentSchema.parse((await res.json()).current);
+  const { icon, summary } = describeCode(w.weather_code);
+  return {
+    icon,
+    summary: ["Clear", "Mainly clear", "Partly cloudy"][w.weather_code] ?? summary,
+    night: w.is_day === 0,
+    time: w.time,
+    temperature: w.temperature_2m,
+    feelsLike: w.apparent_temperature,
+    humidity: Math.round(w.relative_humidity_2m),
+    wind: Math.round(w.wind_speed_10m),
+  };
 }
 
 /** Weather for each date: forecast where possible, otherwise last year's conditions. */
