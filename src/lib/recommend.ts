@@ -23,6 +23,7 @@ export function recommend(
   trip: Trip,
   bucketIds: Set<string>,
   taste: Record<string, number> = {},
+  candidates = cityPlaces(trip.cityId),
 ): Rec[] {
   const chosen = trip.places.map((p) => getPlace(p.placeId)).filter((p): p is Place => !!p);
   const excluded = new Set([...trip.places.map((p) => p.placeId), ...trip.passed]);
@@ -39,8 +40,12 @@ export function recommend(
     .filter((c) => trip.places.find((p) => p.placeId === c.id)?.source === "swipe")
     .map((c) => c);
 
-  return cityPlaces(trip.cityId)
-    .filter((p) => !excluded.has(p.id))
+  return candidates
+    .filter(
+      (p) =>
+        !excluded.has(p.id) &&
+        (!p.eventDate || (p.eventDate >= trip.startDate && p.eventDate <= trip.endDate)),
+    )
     .map((place) => {
       const reasons: string[] = [];
       let score = 0;

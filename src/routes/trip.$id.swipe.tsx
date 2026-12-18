@@ -6,7 +6,7 @@ import { EmptyState, Page, PageHeader, Steps, pillButton } from "@/components/ap
 import { Burst } from "@/components/app/whimsy";
 import { getPlace } from "@/data/registry";
 import { useCityPlaces } from "@/lib/hooks";
-import { recommend } from "@/lib/recommend";
+import { recommend, type Rec } from "@/lib/recommend";
 import { useApp } from "@/lib/store";
 import { seo } from "@/lib/seo";
 
@@ -20,14 +20,23 @@ function Swipe() {
   const { getTrip, updateTrip, state, nudgeTaste, tasteKeys } = useApp();
   const [burst, setBurst] = useState(0);
   const navigate = useNavigate();
-  const [history, setHistory] = useState<{ placeId: string; yes: boolean }[]>([]);
+  const [history, setHistory] = useState<Rec[]>([]);
+  const [visible, setVisible] = useState<Rec[]>([]);
   const trip = getTrip(id);
   const bucketIds = useMemo(() => new Set(state.bucket.map((b) => b.refId)), [state.bucket]);
   const { places, loading } = useCityPlaces(trip?.cityId, trip, { enrich: true });
-  const recs = useMemo(
-    () => (trip ? recommend(trip, bucketIds, state.taste) : []),
-    [trip, bucketIds, places.length],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  const ranked = useMemo(
+    () => (trip ? recommend(trip, bucketIds, state.taste, places) : []),
+    [trip, bucketIds, state.taste, places],
+  );
+  // Freeze only the two cards already on screen. Taste updates still reorder the rest.
+  const recs = visible.filter((card) => ranked.some((r) => r.place.id === card.place.id));
+  for (const card of ranked) {
+    if (recs.length === 2) break;
+    if (!recs.some((r) => r.place.id === card.place.id)) recs.push(card);
+  }
+  if (recs.length !== visible.length || recs.some((card, i) => card !== visible[i]))
+    setVisible(recs);
   if (!trip)
     return (
       <Page>
@@ -37,7 +46,10 @@ function Swipe() {
   const accepted = trip.places.filter((p) => p.source === "swipe" || p.source === "group").length;
 
   const decide = (placeId: string, yes: boolean) => {
-    setHistory((h) => [...h, { placeId, yes }]);
+    const current = recs[0];
+    if (!current || current.place.id !== placeId) return;
+    setHistory((h) => [...h, current]);
+    setVisible(recs.slice(1));
     // Learn from every swipe so the next cards fit better.
     nudgeTaste(tasteKeys(getPlace(placeId)), yes ? 1 : -0.6);
     if (yes) setBurst((b) => b + 1);
@@ -51,10 +63,11 @@ function Swipe() {
     const last = history[history.length - 1];
     if (!last) return;
     setHistory((h) => h.slice(0, -1));
+    setVisible([last, ...recs.slice(0, 1)]);
     updateTrip(id, (t) => ({
       ...t,
-      places: t.places.filter((p) => !(p.placeId === last.placeId && p.source === "swipe")),
-      passed: t.passed.filter((x) => x !== last.placeId),
+      places: t.places.filter((p) => !(p.placeId === last.place.id && p.source === "swipe")),
+      passed: t.passed.filter((x) => x !== last.place.id),
     }));
   };
   const done = () => {
@@ -63,10 +76,10 @@ function Swipe() {
   };
 
   return (
-    <Page>
+    <Page className="overflow-x-clip">
       <PageHeader
         title="Discover places you'll love."
-        subtitle={`${accepted} added · ${recs.length} left to explore`}
+        subtitle={`${accepted} added · ${ranked.length} left to explore`}
         action={
           <span className="mt-1 rounded-full bg-primary px-3 py-1.5 text-sm font-extrabold text-primary-foreground">
             <Heart className="h-4 w-4 fill-current" /> {accepted}
@@ -77,7 +90,7 @@ function Swipe() {
       <div className="relative mt-5">
         <Burst trigger={burst} />
         {loading && !recs.length ? (
-          <div className="mx-auto flex h-[min(66vh,560px)] max-w-sm flex-col items-center justify-center gap-3 rounded-[2rem] bg-card/70 text-center shadow-soft">
+          <div className="mx-auto flex h-[min(66svh,560px)] max-w-sm flex-col items-center justify-center gap-3 rounded-[2rem] bg-card/70 text-center shadow-soft">
             <span className="bob flex h-16 w-16 items-center justify-center rounded-full bg-primary-soft text-primary">
               <Shell className="h-8 w-8" />
             </span>

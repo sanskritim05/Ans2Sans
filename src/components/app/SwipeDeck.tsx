@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Clock, Heart, Info, MapPin, RotateCcw, Sparkles, Wallet, X } from "lucide-react";
 import type { Rec } from "@/lib/recommend";
 import { fmtDuration, fmtHours } from "@/lib/dates";
@@ -16,28 +16,79 @@ export function SwipeDeck({
   onUndo: () => void;
   canUndo: boolean;
 }) {
-  const [drag, setDrag] = useState({ x: 0, y: 0, active: false });
-  const [leaving, setLeaving] = useState<null | "left" | "right">(null);
   const [info, setInfo] = useState(false);
-  const start = useRef({ x: 0, y: 0 });
+  const [leaving, setLeaving] = useState(false);
+  const deck = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ id: number; x: number; y: number; width: number } | null>(null);
+  const pending = useRef<{ id: string; yes: boolean; timer: number } | null>(null);
   const top = recs[0];
-  const second = recs[1];
 
-  const decide = (yes: boolean) => {
-    if (!top || leaving) return;
-    setLeaving(yes ? "right" : "left");
-    setTimeout(() => {
+  // Update only compositor-friendly transforms during a drag. Both cards use
+  // the same displacement, so the reveal tracks the pointer in either direction.
+  const move = (x: number, y: number, progress: number, dragging = false) => {
+    const el = deck.current;
+    if (!el) return;
+    const amount = Math.min(1, progress);
+    el.style.setProperty("--swipe-duration", dragging ? "0ms" : "240ms");
+    el.style.setProperty(
+      "--swipe-front",
+      `translate3d(${x}px,${y}px,0) rotate(${Math.max(-14, Math.min(14, x / 23))}deg)`,
+    );
+    el.style.setProperty(
+      "--swipe-back",
+      `translate3d(0,${(1 - amount) * 9}px,0) scale(${0.95 + 0.05 * amount})`,
+    );
+    el.style.setProperty("--swipe-yes", String(x > 0 ? amount : 0));
+    el.style.setProperty("--swipe-no", String(x < 0 ? amount : 0));
+  };
+
+  const finish = () => {
+    const action = pending.current;
+    if (!action) return;
+    window.clearTimeout(action.timer);
+    pending.current = null;
+    setLeaving(false);
+    onDecide(action.id, action.yes);
+  };
+
+  // Reset transforms only after the outgoing DOM node has been removed.
+  useLayoutEffect(() => {
+    gesture.current = null;
+    move(0, 0, 0, true);
+    setLeaving(false);
+    return () => {
+      if (pending.current) window.clearTimeout(pending.current.timer);
+      pending.current = null;
+    };
+  }, [top?.place.id]);
+
+  const decide = (yes: boolean, y = 0) => {
+    if (!top || pending.current || gesture.current || info) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       onDecide(top.place.id, yes);
-      setLeaving(null);
-      setDrag({ x: 0, y: 0, active: false });
-    }, 260);
+      return;
+    }
+    setLeaving(true);
+    const viewport = deck.current?.closest("main")?.clientWidth || window.innerWidth;
+    const distance = (viewport + (deck.current?.clientWidth || 384)) / 2 + 90;
+    move(yes ? distance : -distance, y, 1);
+    // A hidden tab or a disabled CSS transition may never send transitionend.
+    pending.current = { id: top.place.id, yes, timer: window.setTimeout(finish, 320) };
   };
 
   // Keyboard: right arrow = add, left arrow = skip, Backspace/Z = undo, I = more info.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (info || t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (
+        info ||
+        pending.current ||
+        gesture.current ||
+        e.repeat ||
+        t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA"
+      )
+        return;
       if (e.key === "ArrowRight") decide(true);
       else if (e.key === "ArrowLeft") decide(false);
       else if ((e.key === "Backspace" || e.key.toLowerCase() === "z") && canUndo) onUndo();
@@ -49,90 +100,115 @@ export function SwipeDeck({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    start.current = { x: e.clientX, y: e.clientY };
-    setDrag({ x: 0, y: 0, active: true });
+  const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (
+      pending.current ||
+      gesture.current ||
+      e.button !== 0 ||
+      (e.target as HTMLElement).closest("button")
+    )
+      return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      width: e.currentTarget.clientWidth || 384,
+    };
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drag.active) return;
-    setDrag({ x: e.clientX - start.current.x, y: e.clientY - start.current.y, active: true });
+    const start = gesture.current;
+    if (!start || start.id !== e.pointerId) return;
+    const x = e.clientX - start.x;
+    move(x, (e.clientY - start.y) * 0.18, Math.abs(x) / (start.width * 0.55), true);
   };
-  const onPointerUp = () => {
-    if (!drag.active) return;
-    if (Math.abs(drag.x) > 110) decide(drag.x > 0);
-    else setDrag({ x: 0, y: 0, active: false });
+  const release = (e: React.PointerEvent) => {
+    const start = gesture.current;
+    if (!start || start.id !== e.pointerId) return;
+    gesture.current = null;
+    const x = e.clientX - start.x;
+    if (e.type === "pointerup" && Math.abs(x) > Math.min(110, start.width * 0.28)) {
+      decide(x > 0, (e.clientY - start.y) * 0.18);
+    } else move(0, 0, 0);
   };
-
-  const x = leaving === "right" ? 600 : leaving === "left" ? -600 : drag.x;
-  const rot = x / 18;
 
   return (
     <div>
-      <div className="relative mx-auto h-[min(66vh,560px)] w-full max-w-sm">
-        {second && (
-          <div className="absolute inset-0 scale-[0.95] overflow-hidden rounded-[2rem] bg-card opacity-80 shadow-soft">
-            <img src={second.place.image} alt="" className="h-full w-full object-cover" />
-          </div>
-        )}
-        {top && (
+      <div ref={deck} className="relative isolate mx-auto h-[min(66svh,560px)] w-full max-w-sm">
+        {recs.slice(0, 2).map((card, index) => (
           <article
+            key={card.place.id}
+            aria-hidden={index !== 0}
+            inert={index !== 0}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            style={{
-              transform: `translate(${x}px, ${drag.y * 0.2}px) rotate(${rot}deg)`,
-              transition: drag.active ? "none" : "transform 260ms ease",
+            onPointerUp={release}
+            onPointerCancel={release}
+            onLostPointerCapture={release}
+            onTransitionEnd={(e) => {
+              if (index === 0 && e.target === e.currentTarget && e.propertyName === "transform")
+                finish();
             }}
-            className="absolute inset-0 cursor-grab touch-none select-none overflow-hidden rounded-[2rem] bg-card shadow-lift active:cursor-grabbing"
-            aria-label={`${top.place.name}. Swipe right to add, left to skip.`}
+            style={{
+              transform:
+                index === 0
+                  ? "var(--swipe-front, translate3d(0,0,0) rotate(0deg))"
+                  : "var(--swipe-back, translate3d(0,9px,0) scale(0.95))",
+              transitionDuration: "var(--swipe-duration, 0ms)",
+            }}
+            className={cn(
+              "absolute inset-0 select-none overflow-hidden rounded-[2rem] bg-card shadow-lift transition-transform ease-out will-change-transform motion-reduce:transition-none",
+              index === 0
+                ? "z-10 cursor-grab touch-pan-y active:cursor-grabbing"
+                : "pointer-events-none",
+            )}
+            aria-label={`${card.place.name}. Swipe right to add, left to skip.`}
           >
             <img
-              src={top.place.image}
-              alt={top.place.name}
+              src={card.place.image}
+              alt={card.place.name}
               draggable={false}
               className="h-full w-full object-cover"
             />
             <div className="photo-fade absolute inset-0" />
             <span
-              style={{ opacity: Math.max(0, x / 120) }}
+              style={{ opacity: index === 0 ? "var(--swipe-yes, 0)" : 0 }}
               className="absolute left-5 top-6 -rotate-12 rounded-xl border-4 border-primary bg-card/85 px-3 py-1 font-display text-2xl font-bold text-primary-strong"
             >
               YES!
             </span>
             <span
-              style={{ opacity: Math.max(0, -x / 120) }}
+              style={{ opacity: index === 0 ? "var(--swipe-no, 0)" : 0 }}
               className="absolute right-5 top-6 rotate-12 rounded-xl border-4 border-sea bg-card/85 px-3 py-1 font-display text-2xl font-bold text-sea-strong"
             >
               NOPE
             </span>
             <div className="absolute inset-x-0 bottom-0 space-y-2 p-5 text-on-photo">
-              <Tag tone="butter">{top.place.category}</Tag>
-              <h2 className="text-3xl font-semibold leading-tight">{top.place.name}</h2>
-              <p className="text-sm opacity-90">{top.place.description}</p>
+              <Tag tone="butter">{card.place.category}</Tag>
+              <h2 className="text-3xl font-semibold leading-tight">{card.place.name}</h2>
+              <p className="line-clamp-3 text-sm opacity-90">{card.place.description}</p>
               <div className="flex flex-wrap gap-3 text-xs font-bold">
                 <span className="flex items-center gap-1">
                   <Wallet className="h-3.5 w-3.5" />
-                  {top.place.cost ? `~${money(top.place.cost)}` : "Free"}
+                  {card.place.cost ? `~${money(card.place.cost)}` : "Free"}
                 </span>
                 <span className="flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" />
-                  {fmtDuration(top.place.duration)}
+                  {fmtDuration(card.place.duration)}
                 </span>
-                {top.nearestKm !== null && (
+                {card.nearestKm !== null && (
                   <span className="flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5" />
-                    {top.nearestKm.toFixed(1)} km from your picks
+                    {card.nearestKm.toFixed(1)} km from your picks
                   </span>
                 )}
               </div>
-              <p className="flex items-start gap-1.5 rounded-2xl bg-on-photo/15 p-2 text-xs font-semibold backdrop-blur">
+              <p className="flex items-start gap-1.5 rounded-2xl bg-on-photo/15 p-2 text-xs font-semibold">
                 <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {top.reasons[0]}
+                {card.reasons[0]}
               </p>
               <button
+                disabled={leaving}
                 onClick={() => setInfo(true)}
                 className="flex items-center gap-1 text-xs font-bold underline"
               >
@@ -141,20 +217,22 @@ export function SwipeDeck({
               </button>
             </div>
           </article>
-        )}
+        ))}
       </div>
       <div className="mt-5 flex items-center justify-center gap-5">
         <button
           aria-label="Undo"
-          disabled={!canUndo}
-          onClick={onUndo}
+          disabled={!canUndo || leaving}
+          onClick={() => {
+            if (!gesture.current && !pending.current) onUndo();
+          }}
           className="tap flex h-12 w-12 items-center justify-center rounded-full bg-card text-muted-foreground shadow-soft disabled:opacity-40"
         >
           <RotateCcw className="h-5 w-5" />
         </button>
         <button
           aria-label="Skip"
-          disabled={!top}
+          disabled={!top || leaving}
           onClick={() => decide(false)}
           className="tap flex h-16 w-16 items-center justify-center rounded-full bg-card text-sea shadow-lift disabled:opacity-40"
         >
@@ -162,7 +240,7 @@ export function SwipeDeck({
         </button>
         <button
           aria-label="Add to trip"
-          disabled={!top}
+          disabled={!top || leaving}
           onClick={() => decide(true)}
           className={cn(
             "tap flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lift disabled:opacity-40",
