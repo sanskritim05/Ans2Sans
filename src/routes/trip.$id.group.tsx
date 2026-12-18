@@ -1,3 +1,7 @@
+import { AddByAddress } from "@/components/app/AddByAddress";
+import { VenueStatus } from "@/components/app/VenueResults";
+import { asPlace, matchesPlace } from "@/services/place-search";
+import { useVenues } from "@/lib/use-venues";
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -26,7 +30,6 @@ import {
   inputCls,
   pillButton,
 } from "@/components/app/ui";
-import { Bubbles } from "@/components/app/whimsy";
 import { getCity, getPlace } from "@/data/registry";
 import { memberColor, myMemberId } from "@/lib/group";
 import { useGroupActions } from "@/lib/group-sync";
@@ -44,13 +47,15 @@ export const Route = createFileRoute("/trip/$id/group")({
 
 function Group() {
   const { id } = Route.useParams();
-  const { getTrip, updateTrip, state, online } = useApp();
+  const { getTrip, updateTrip, state, online, savePlaces } = useApp();
   const actions = useGroupActions();
   const navigate = useNavigate();
   const trip = getTrip(id);
   const [busy, setBusy] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [q, setQ] = useState("");
+  const city = getCity(trip?.cityId);
+  const venues = useVenues(city && suggesting ? q : "", city);
   const { places } = useCityPlaces(trip?.cityId, trip);
   if (!trip)
     return (
@@ -58,7 +63,7 @@ function Group() {
         <PageHeader title="Trip not found" />
       </Page>
     );
-  const city = getCity(trip.cityId);
+
   const g = trip.group;
   const userId = state.user?.id;
   const canShare = !!userId && userId !== "local" && online;
@@ -120,6 +125,7 @@ function Group() {
       ),
     }));
   const suggest = (p: Place) => {
+    savePlaces([p]);
     setGroup((gr) =>
       gr.suggestions.some((s) => s.placeId === p.id)
         ? gr
@@ -192,23 +198,21 @@ function Group() {
     ...trip.places.map((p) => p.placeId),
     ...g.suggestions.map((s) => s.placeId),
   ]);
-  const lower = q.trim().toLowerCase();
-  const options = places
-    .filter(
-      (p) =>
-        !inTrip.has(p.id) && (!lower || `${p.name} ${p.category}`.toLowerCase().includes(lower)),
-    )
+
+  const listed = city ? venues.hits.map((v) => asPlace(v, city.id)) : [];
+  const local = places.filter((p) => matchesPlace(p, q));
+  const options = [...new Map([...listed, ...local].map((p) => [p.id, p])).values()]
+    .filter((p) => !inTrip.has(p.id))
     .slice(0, 30);
 
   return (
     <Page>
       <PageHeader
         title="Group trip"
-        subtitle={`${trip.name} · ${g.members.length} traveler${g.members.length > 1 ? "s" : ""}`}
+        subtitle={`${trip.name} · ${trip.travelers} traveler${trip.travelers === 1 ? "" : "s"}`}
       />
 
       <Card className="relative overflow-hidden bg-gradient-to-br from-primary-soft to-sea-soft">
-        <Bubbles className="opacity-60" />
         {g.shared ? (
           <div className="relative">
             <p className="flex items-center gap-2 text-sm font-extrabold text-sea-strong">
@@ -265,7 +269,7 @@ function Group() {
       </Card>
 
       <section className="mt-6">
-        <h2 className="mb-3 text-xl font-semibold">Who's coming</h2>
+        <h2 className="mb-3 text-xl font-semibold">Group members ({g.members.length})</h2>
         <ul className="flex flex-wrap gap-3">
           {g.members.map((m) => (
             <li
@@ -425,6 +429,16 @@ function Group() {
             className={`${inputCls} pl-12`}
           />
         </div>
+        {city && (
+          <AddByAddress
+            key={q}
+            query={q}
+            city={city}
+            action="Suggest to group"
+            onChoose={(v) => suggest(asPlace(v, city.id))}
+          />
+        )}
+        <VenueStatus search={venues} />
         <ul className="space-y-2">
           {options.map((p) => (
             <li key={p.id}>
@@ -435,13 +449,13 @@ function Group() {
                 <img src={p.image} alt="" className="h-12 w-12 rounded-xl object-cover" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold">{p.name}</span>
-                  <span className="text-xs text-muted-foreground">{p.category}</span>
+                  <span className="text-xs text-muted-foreground">{p.address ?? p.category}</span>
                 </span>
                 <Plus className="h-5 w-5 text-primary" />
               </button>
             </li>
           ))}
-          {!options.length && (
+          {!venues.loading && !venues.failed && !options.length && (
             <p className="p-4 text-center text-sm text-muted-foreground">No more places match.</p>
           )}
         </ul>

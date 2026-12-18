@@ -60,7 +60,7 @@ function Capsule() {
           {trip.group && (
             <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-background/10 px-3 py-1 text-xs font-bold">
               <Users className="h-3.5 w-3.5" />
-              Shared capsule · photos from all {trip.group.members.length} travelers
+              Shared capsule · {trip.travelers} {trip.travelers === 1 ? "traveler" : "travelers"}
             </p>
           )}
           <p className="mt-4 font-display text-5xl font-semibold text-butter">{left}</p>

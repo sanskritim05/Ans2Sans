@@ -1,0 +1,327 @@
+import { distanceKm } from "@/lib/itinerary";
+import type { Category, City, Place } from "@/lib/types";
+import { timeoutSignal } from "./http";
+import { placeholderImage } from "./wiki";
+
+export type Venue = {
+  id: string;
+  name: string;
+  city: string;
+  countryCode: string;
+  address: string;
+  lat: number;
+  lng: number;
+  category: Category;
+  kind: string;
+  eventDate?: string;
+  hours?: [number, number] | undefined;
+};
+
+export const normalizeName = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+const nyc = { lat: 40.71427, lng: -74.00597 };
+const titleCase = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\b[a-z]/g, (c) => c.toUpperCase())
+    .replace(/\s+/g, " ");
+const address = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(", ");
+
+async function lookup<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal: timeoutSignal(8000, signal) });
+  if (!response.ok) throw new Error(`Place search failed (${response.status})`);
+  return response.json();
+}
+
+type Restaurant = {
+  camis: string;
+  dba: string;
+  building?: string;
+  street: string;
+  boro: string;
+  zipcode?: string;
+  latitude: string;
+  longitude: string;
+  cuisine_description?: string;
+};
+
+export async function searchNYC(query: string, signal: AbortSignal): Promise<Venue[]> {
+  const words = normalizeName(query)
+    .replace(
+      /\b(new york city|new york|nyc|manhattan|brooklyn|queens|bronx|staten island|ny)\b/g,
+      " ",
+    )
+    .trim();
+  if (words.length < 3) return [];
+  const params = new URLSearchParams({
+    $select:
+      "distinct camis,dba,building,street,boro,zipcode,latitude,longitude,cuisine_description",
+    $q: words,
+    $limit: "12",
+  });
+  const rows = await lookup<Restaurant[]>(
+    `https://data.cityofnewyork.us/resource/43nn-pn8j.json?${params}`,
+    signal,
+  );
+  return rows
+    .filter(
+      (r) =>
+        r.dba &&
+        r.street &&
+        r.latitude &&
+        r.longitude &&
+        distanceKm(nyc, { lat: Number(r.latitude), lng: Number(r.longitude) }) < 40,
+    )
+    .map((r) => ({
+      id: `nyc-${r.camis}`,
+      name: titleCase(r.dba),
+      city: "New York",
+      countryCode: "US",
+      address: address(
+        [r.building, titleCase(r.street)].filter(Boolean).join(" "),
+        r.boro,
+        "New York",
+        r.zipcode,
+      ),
+      lat: Number(r.latitude),
+      lng: Number(r.longitude),
+      category: "Food",
+      kind: r.cuisine_description || "Restaurant",
+    }));
+}
+
+type Feature = {
+  properties: {
+    osm_id: number;
+    osm_type: string;
+    osm_key: string;
+    osm_value: string;
+    name?: string;
+    city?: string;
+    district?: string;
+    locality?: string;
+    county?: string;
+    postcode?: string;
+    countrycode?: string;
+    housenumber?: string;
+    street?: string;
+    state?: string;
+    country?: string;
+  };
+  geometry: { coordinates: [number, number] };
+};
+
+function category(key: string, value: string): Category {
+  if (
+    ["cafe", "bar", "restaurant", "fast_food", "pub", "bakery", "ice_cream", "food_court"].includes(
+      value,
+    )
+  )
+    return "Food";
+  if (key === "shop") return "Shopping";
+  if (["museum", "gallery"].includes(value)) return "Museum";
+  if (["park", "garden", "nature_reserve"].includes(value)) return "Nature";
+  if (value === "beach") return "Beach";
+  if (["cinema", "nightclub", "theatre", "theme_park"].includes(value)) return "Entertainment";
+  return "Landmark";
+}
+
+async function photon(query: string, signal: AbortSignal, city?: City) {
+  const params = new URLSearchParams({ q: query, limit: "20", lang: "en" });
+  if (city) {
+    params.set("lat", String(city.lat));
+    params.set("lon", String(city.lng));
+    const dx = 0.27 / Math.cos((city.lat * Math.PI) / 180);
+    params.set(
+      "bbox",
+      [
+        Math.max(-180, city.lng - dx),
+        Math.max(-90, city.lat - 0.27),
+        Math.min(180, city.lng + dx),
+        Math.min(90, city.lat + 0.27),
+      ].join(","),
+    );
+  }
+  const { features } = await lookup<{ features: Feature[] }>(
+    `https://photon.komoot.io/api/?${params}`,
+    signal,
+  );
+  return features;
+}
+
+function streetAddress(p: Feature["properties"]) {
+  const street = [p.housenumber, p.street].filter(Boolean).join(" ");
+  return [
+    ...new Set(
+      [street, p.locality, p.district, p.city, p.state, p.postcode, p.country].filter(Boolean),
+    ),
+  ].join(", ");
+}
+
+function mapVenues(features: Feature[], city?: City): Venue[] {
+  return features.flatMap(
+    ({
+      properties: p,
+      geometry: {
+        coordinates: [lng, lat],
+      },
+    }) => {
+      const town = p.city || city?.name || p.locality || p.district || p.county;
+      if (!p.name || !town || ["place", "boundary", "highway"].includes(p.osm_key)) return [];
+      return [
+        {
+          id: `osm-${p.osm_type}-${p.osm_id}`,
+          name: p.name,
+          city: town,
+          countryCode: p.countrycode ?? "",
+          address: streetAddress(p),
+          lat,
+          lng,
+          category: category(p.osm_key, p.osm_value),
+          kind: p.osm_value.replaceAll("_", " "),
+        },
+      ];
+    },
+  );
+}
+
+// Compare the name and address separately so branches of a chain stay distinguishable.
+function searchTerms(query: string) {
+  return normalizeName(query)
+    .replace(/\b(nyc|ny|new york city)\b/g, "new york")
+    .split(" ")
+    .filter((word) => word && !["in", "near", "at"].includes(word));
+}
+
+export function matchesPlace(p: Place, query: string) {
+  const details = normalizeName(
+    [p.name, p.category, p.address, p.description, ...p.tags].join(" "),
+  );
+  return searchTerms(query).every((word) => details.includes(word));
+}
+
+export async function searchMap(query: string, signal: AbortSignal, city?: City): Promise<Venue[]> {
+  const cleaned = query
+    .replace(/\s+(in|near|at)\s+/gi, " ")
+    .replace(/\bnyc\b/gi, "New York")
+    .trim();
+  const hits = mapVenues(await photon(cleaned, signal, city), city);
+  // Some geocoders treat neighborhood names as part of the business name.
+  // Retry the name alone when the full query missed it.
+  const words = searchTerms(query);
+  if (
+    words.length > 1 &&
+    !hits.some((v) => words.every((w) => normalizeName(v.name + " " + v.address).includes(w)))
+  ) {
+    const name = query.split(/,|\s+(?:in|near|at)\s+/i)[0]!.trim();
+    const shorter = name !== query ? name : query.split(/\s+/).slice(0, -1).join(" ");
+    if (shorter.length >= 3 && shorter !== cleaned && !signal.aborted) {
+      const more = await photon(shorter, signal, city).catch(() => []);
+      hits.push(...mapVenues(more, city));
+    }
+  }
+  return hits;
+}
+
+export async function findAddresses(query: string, signal: AbortSignal, city?: City) {
+  const features = await photon(query, signal, city);
+  const unique = new Map<string, Omit<Venue, "name" | "kind" | "category">>();
+  for (const {
+    properties: p,
+    geometry: {
+      coordinates: [lng, lat],
+    },
+  } of features) {
+    const town = p.city || city?.name || p.locality;
+    if (!p.street || !p.housenumber || !town || (city && distanceKm({ lat, lng }, city) > 30))
+      continue;
+    const line = streetAddress(p);
+    unique.set(line, {
+      id: `address-${p.osm_type}-${p.osm_id}`,
+      address: line,
+      city: town,
+      countryCode: p.countrycode ?? "",
+      lat,
+      lng,
+    });
+  }
+  // Providers often split a building range (62–64) into separate map points.
+  const numbers = query.match(/^(\d+)(?:\s*[-–—]\s*(\d+))?\b/);
+  const rank = (line: string) => {
+    if (!numbers) return 0;
+    const number = line.match(/^\d+/)?.[0];
+    if (number === numbers[1] || number === numbers[2]) return 2;
+    if (number && numbers[2] && +number > Number(numbers[1]) && +number < Number(numbers[2]))
+      return 1;
+    return 0;
+  };
+  const hits = [...unique.values()];
+  const matching = hits.filter((h) => rank(h.address) > 0);
+  return (matching.length ? matching : hits)
+    .sort((a, b) => rank(b.address) - rank(a.address))
+    .slice(0, 5);
+}
+
+export function rankVenues(query: string, hits: Venue[], city?: City) {
+  const words = searchTerms(query);
+  const score = (v: Venue) => {
+    const name = normalizeName(v.name);
+    const location = normalizeName(v.address);
+    const matched = words.filter((w) => name.includes(w) || location.includes(w)).length;
+    return (
+      matched * 10 +
+      (name === normalizeName(query) ? 8 : 0) +
+      (words[0] && name.startsWith(words[0]) ? 5 : 0)
+    );
+  };
+  const unique: Venue[] = [];
+  for (const hit of hits) {
+    if (city && distanceKm(city, hit) > 30) continue;
+    if (
+      unique.some(
+        (v) =>
+          v.id === hit.id ||
+          (normalizeName(v.name) === normalizeName(hit.name) && distanceKm(v, hit) < 0.08),
+      )
+    )
+      continue;
+    unique.push(hit);
+  }
+  return unique.sort(
+    (a, b) => score(b) - score(a) || (city ? distanceKm(city, a) - distanceKm(city, b) : 0),
+  );
+}
+
+export function asPlace(v: Venue, cityId: string): Place {
+  const cafe = /coffee|cafe/i.test(v.kind);
+  return {
+    id: v.id,
+    cityId,
+    name: v.name,
+    address: v.address,
+    lat: v.lat,
+    lng: v.lng,
+    ...(v.eventDate ? { eventDate: v.eventDate } : {}),
+    description: v.eventDate
+      ? `Pop-up · ${v.eventDate} · ${v.address}`
+      : `${v.kind} · ${v.address}`,
+    category: v.category,
+    image: placeholderImage(v.category, v.name),
+    tags: v.category === "Food" ? ["Food"] : v.category === "Shopping" ? ["Shopping"] : [],
+    source: v.id.startsWith("address-") ? "custom" : v.id.startsWith("nyc-") ? "nyc" : "osm",
+    // The directories provide locations, not verified opening hours or prices.
+    open: v.hours?.[0] ?? (cafe ? 8 : v.category === "Shopping" ? 10 : 9),
+    close: v.hours?.[1] ?? (cafe ? 17 : 20),
+    duration: cafe ? 30 : 60,
+    cost: cafe ? 8 : v.category === "Food" ? 20 : 0,
+  };
+}
+
+export const nearNYC = (city: City) => distanceKm(city, nyc) < 55;

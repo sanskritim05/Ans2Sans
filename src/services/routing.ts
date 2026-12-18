@@ -88,7 +88,7 @@ export function getRoute(points: Pt[], mode: Mode): Promise<Route> {
 }
 
 /** Compare walking / transit / driving between two stops, with a suggested choice. */
-export async function compareModes(a: Pt, b: Pt) {
+export async function compareModes(a: Pt, b: Pt, preferred?: Mode[]) {
   const [walk, transit, drive] = await Promise.all([
     getRoute([a, b], "walk"),
     getRoute([a, b], "transit"),
@@ -99,14 +99,18 @@ export async function compareModes(a: Pt, b: Pt) {
     transit: transit.legs[0] ?? estimateLeg(a, b, "transit"),
     drive: drive.legs[0] ?? estimateLeg(a, b, "drive"),
   };
-  return { legs, suggested: suggestMode(legs.walk.km), live: walk.source === "osrm" };
+  return { legs, suggested: suggestMode(legs.walk.km, preferred), live: walk.source === "osrm" };
 }
 
 /** Walk short hops, take transit across town, drive long distances. */
-export function suggestMode(km: number): Mode {
-  if (km <= 1.8) return "walk";
-  if (km <= 12) return "transit";
-  return "drive";
+export function suggestMode(km: number, preferred?: Mode[]): Mode {
+  const ranked: Mode[] =
+    km <= 1.8
+      ? ["walk", "transit", "drive"]
+      : km <= 12
+        ? ["transit", "drive", "walk"]
+        : ["drive", "transit", "walk"];
+  return ranked.find((mode) => !preferred?.length || preferred.includes(mode)) ?? ranked[0]!;
 }
 
 /** Rough per-person cost of a leg in USD. */

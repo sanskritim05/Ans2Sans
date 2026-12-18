@@ -29,7 +29,7 @@ export async function searchCities(query: string, signal?: AbortSignal): Promise
     `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en&format=json`,
     { signal: timeoutSignal(10_000, signal) },
   );
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error("City search unavailable");
   const data = (await res.json()) as {
     results?: {
       id: number;

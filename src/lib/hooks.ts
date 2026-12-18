@@ -139,12 +139,20 @@ export function useRoute(points: Pick<Place, "lat" | "lng">[], mode: Mode) {
 /** Worldwide city search (debounced). */
 export function useCitySearch(query: string) {
   const q = useDebounced(query.trim(), 300);
-  return useQuery({
+  const pending = query.trim() !== q;
+  const result = useQuery({
     queryKey: ["city-search", q],
+    retry: false,
     enabled: q.length >= 2,
     staleTime: 10 * 60_000,
     queryFn: ({ signal }) => searchCities(q, signal),
   });
+  return {
+    data: pending ? undefined : result.data,
+    isFetching: pending || result.isFetching,
+    isError: !pending && result.isError,
+    retry: () => void result.refetch(),
+  };
 }
 
 /** Turn a geocoding result into a saved City and return its id. */

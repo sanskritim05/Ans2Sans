@@ -77,7 +77,7 @@ export function PrefsEditor({ value, onChange }: { value: Prefs; onChange: (p: P
           />
         </Section>
       </div>
-      <Section title="Getting around">
+      <Section title="Getting around" sub="Pick as many as you like for new trips.">
         <ChoiceCards
           options={TRANSPORT_CHOICES}
           size="sm"

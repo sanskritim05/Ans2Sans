@@ -1,3 +1,4 @@
+import { matchesPlace } from "@/services/place-search";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check, Heart, NotebookPen, Plane, Search, Trash2 } from "lucide-react";
@@ -18,6 +19,7 @@ const KINDS: { k: BucketItem["kind"] | "all"; label: string }[] = [
   { k: "destination", label: "Destinations" },
   { k: "attraction", label: "Attractions" },
   { k: "restaurant", label: "Restaurants" },
+  { k: "store", label: "Stores" },
 ];
 
 function Bucket() {
@@ -31,13 +33,19 @@ function Bucket() {
     .map((b) => {
       const place = getPlace(b.refId);
       const city = place ? getCity(place.cityId) : getCity(b.refId);
-      return { b, place, city, name: place?.name ?? city?.name ?? "Saved place" };
+      return {
+        b: place?.category === "Shopping" ? { ...b, kind: "store" as const } : b,
+        place,
+        city,
+        name: place?.name ?? city?.name ?? "Saved place",
+      };
     })
     .filter(
       (r) =>
         (kind === "all" || r.b.kind === kind) &&
         (!hideVisited || !r.b.visited) &&
         (!q ||
+          (r.place && matchesPlace(r.place, q)) ||
           `${r.name} ${r.city?.name} ${r.city?.country}`.toLowerCase().includes(q.toLowerCase())),
     );
   const groups = new Map<string, typeof rows>();
@@ -124,6 +132,12 @@ function Bucket() {
                         {name}
                       </p>
                       <p className="text-xs capitalize text-muted-foreground">{b.kind}</p>
+                      {place?.eventDate && (
+                        <p className="text-xs font-bold text-sea">Pop-up · {place.eventDate}</p>
+                      )}
+                      {place?.address && (
+                        <p className="text-xs text-muted-foreground">{place.address}</p>
+                      )}
                       {b.note && editing !== b.id && (
                         <p className="mt-1 font-script text-lg leading-tight text-sea">
                           “{b.note}”

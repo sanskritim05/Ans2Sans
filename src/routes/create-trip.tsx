@@ -1,3 +1,6 @@
+import { VenueResults } from "@/components/app/VenueResults";
+import { useVenues } from "@/lib/use-venues";
+import { toast } from "sonner";
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -14,7 +17,6 @@ import {
   Users,
   CalendarSearch,
   UserRound,
-  Wand2,
 } from "lucide-react";
 import {
   Chip,
@@ -96,10 +98,15 @@ function CreateTrip() {
   const navigate = useNavigate();
   const app = useApp();
   const created = useRef(false);
+  const stepPanel = useRef<HTMLDivElement>(null);
   const trip = search.tripId ? app.getTrip(search.tripId) : undefined;
 
   useEffect(() => {
-    if (search.tripId || created.current) return;
+    if (search.tripId) {
+      created.current = false;
+      return;
+    }
+    if (created.current) return;
     created.current = true;
     const id = app.uid("trip");
     const city = getCity(search.city);
@@ -108,6 +115,9 @@ function CreateTrip() {
     t.budgetStyle = app.state.prefs.budget;
     t.pace = app.state.prefs.pace;
     t.transport = app.state.prefs.transport[0] ?? "walk";
+    t.transportModes = app.state.prefs.transport.length
+      ? [...app.state.prefs.transport]
+      : [t.transport];
     t.dietary = app.state.prefs.dietary;
     if (city) {
       t.name = `${city.name} Getaway`;
@@ -131,6 +141,23 @@ function CreateTrip() {
       app.updateTrip(trip.id, (t) => ({ ...t, step: search.step! }));
   }, [search.step]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (trip?.step) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      stepPanel.current?.focus({ preventScroll: true });
+    }
+  }, [trip?.step]);
+
+  if (search.tripId && !trip)
+    return (
+      <Page>
+        <PageHeader title="Trip not found" back={false} />
+        <p className="mb-5">This trip may have been deleted or saved under another account.</p>
+        <Link to="/trips" className={pillButton()}>
+          Go to My Trips
+        </Link>
+      </Page>
+    );
   if (!trip)
     return (
       <Page>
@@ -143,10 +170,13 @@ function CreateTrip() {
     step === 1
       ? !!trip.cityId
       : step === 2
-        ? !!trip.startDate && !!trip.endDate && trip.endDate >= trip.startDate
+        ? !!trip.startDate &&
+          (trip.status !== "draft" || trip.startDate >= app.today) &&
+          !!trip.endDate &&
+          trip.endDate >= trip.startDate
         : step === 3
           ? trip.budget > 0
-          : true;
+          : step !== 6 || trip.transportModes?.length !== 0;
   const next = () => {
     if (step < 6) set({ step: step + 1 });
     else {
@@ -157,9 +187,27 @@ function CreateTrip() {
 
   return (
     <Page>
-      <PageHeader title="Plan a New Trip" subtitle="Saved automatically as a draft" backTo="/" />
+      <PageHeader
+        title={trip.status === "draft" ? "Plan a New Trip" : "Edit trip"}
+        subtitle={
+          trip.status === "draft" ? "Draft saved automatically" : "Changes save automatically"
+        }
+        back={false}
+        action={
+          <Link to="/trips" className={pillButton({ variant: "outline", size: "sm" })}>
+            Exit to My Trips
+          </Link>
+        }
+      />
       <Steps current={step} total={6} labels={LABELS} />
-      <div key={step} className="page-enter mt-6 space-y-5">
+      <div
+        ref={stepPanel}
+        key={step}
+        tabIndex={-1}
+        role="group"
+        aria-label={`Step ${step} of 6: ${LABELS[step - 1]}`}
+        className="page-enter mt-6 space-y-5 outline-none"
+      >
         {step === 1 && <StepDestination trip={trip} set={set} />}
         {step === 2 && <StepDates trip={trip} set={set} />}
         {step === 3 && <StepBudget trip={trip} set={set} />}
@@ -182,7 +230,17 @@ function CreateTrip() {
         )}
         {step === 6 && <StepPrefs trip={trip} set={set} />}
       </div>
-      <div className="fixed inset-x-0 bottom-[68px] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
+      <div className="fixed inset-x-0 bottom-[calc(74px+env(safe-area-inset-bottom))] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
+        {step === 6 && !canNext && (
+          <p role="status" className="mb-2 text-center text-sm">
+            Choose at least one option under Getting around.
+          </p>
+        )}
+        {step === 2 && !trip.endDate && (
+          <p role="status" className="mb-2 text-center text-sm">
+            Choose start and end dates to continue.
+          </p>
+        )}
         <div className="mx-auto flex max-w-3xl gap-3">
           {step > 1 && (
             <button
@@ -196,7 +254,7 @@ function CreateTrip() {
           <button
             disabled={!canNext}
             onClick={next}
-            className={pillButton({ size: "lg", className: "flex-1" })}
+            className={pillButton({ size: "lg", className: "flex-1 px-3" })}
           >
             {step === 6 ? "Add must-visit places" : "Continue"} <ArrowRight className="h-4 w-4" />
           </button>
@@ -220,15 +278,43 @@ function StepDestination({ trip, set }: StepProps) {
     (c) => !query || `${c.name} ${c.country} ${c.region}`.toLowerCase().includes(query),
   );
   const world = useCitySearch(q);
+  const venues = useVenues(q);
   const { open, busy } = useOpenCity();
   const worldResults = (world.data ?? []).filter(
     (g) =>
       !list.some((c) => c.name.toLowerCase() === g.name.toLowerCase() && c.country === g.country),
   );
+  const selectDestination = (id: string, name: string, placeId?: string) => {
+    const changing = trip.cityId !== id;
+    if (
+      changing &&
+      trip.places.length &&
+      !window.confirm(
+        `Switch to ${name}? This removes the places selected for the previous destination.`,
+      )
+    )
+      return;
+    const places = changing ? [] : trip.places;
+    set({
+      cityId: id,
+      name: !changing && trip.name ? trip.name : `${name} Getaway`,
+      places: placeId
+        ? [
+            ...places.filter((p) => p.placeId !== placeId),
+            { placeId, source: "must", priority: true },
+          ]
+        : places,
+    });
+    setQ("");
+    return true;
+  };
   const pick = async (g: Parameters<typeof open>[0]) => {
-    const id = await open(g);
-    const city = getCity(id);
-    set({ cityId: id, name: `${city?.name ?? g.name} Getaway` });
+    const id = await open(g).catch(() => null);
+    if (!id) {
+      toast.error("Couldn’t load this city. Select it again to retry.");
+      return;
+    }
+    selectDestination(id, getCity(id)?.name ?? g.name);
   };
   return (
     <>
@@ -238,11 +324,17 @@ function StepDestination({ trip, set }: StepProps) {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search a city, region or country"
+          placeholder="Search cities, stores, cafés or landmarks"
+          disabled={busy !== null}
           aria-label="Search destinations"
           className={`${inputCls} pl-12`}
         />
       </div>
+      {query.length < 2 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Type at least 2 characters to search, then select a city or place.
+        </p>
+      )}
       {query.length >= 2 && (
         <div className="rounded-3xl bg-card p-3 shadow-soft">
           <p className="mb-2 flex items-center gap-1.5 px-1 text-xs font-extrabold uppercase tracking-wider text-sea-strong">
@@ -255,11 +347,25 @@ function StepDestination({ trip, set }: StepProps) {
               Searching the map…
             </p>
           )}
-          {!world.isFetching && !worldResults.length && (
-            <p className="px-1 py-2 text-sm text-muted-foreground">
-              No other places found for “{q}”.
+          {!world.isFetching && world.isError && (
+            <p role="alert" className="px-1 py-2 text-sm">
+              City search is unavailable.{" "}
+              <button className="font-bold text-primary underline" onClick={world.retry}>
+                Try again
+              </button>
             </p>
           )}
+          {!world.isFetching &&
+            !world.isError &&
+            !worldResults.length &&
+            !venues.hits.length &&
+            !venues.loading && (
+              <p role="status" className="px-1 py-2 text-sm text-muted-foreground">
+                {list.length
+                  ? "Select a matching city below."
+                  : `No cities found for “${q}”. Try another spelling.`}
+              </p>
+            )}
           <ul className="space-y-1">
             {worldResults.map((g) => (
               <li key={g.geoId}>
@@ -292,6 +398,18 @@ function StepDestination({ trip, set }: StepProps) {
           </ul>
         </div>
       )}
+      <VenueResults
+        search={venues}
+        onPick={(place) => {
+          if (selectDestination(place.cityId, getCity(place.cityId)?.name ?? place.name, place.id))
+            toast.success(`Added ${place.name} to your must-visits`);
+        }}
+      />
+      {trip.cityId && (
+        <p role="status" className="text-sm font-bold text-sea-strong">
+          Selected destination: {getCity(trip.cityId)?.name ?? trip.name}
+        </p>
+      )}
       {list.length > 0 && (
         <p className="text-xs font-bold text-muted-foreground">
           {query ? `${list.length} recently explored matches` : "Recently explored"}
@@ -301,12 +419,8 @@ function StepDestination({ trip, set }: StepProps) {
         {list.map((c) => (
           <button
             key={c.id}
-            onClick={() =>
-              set({
-                cityId: c.id,
-                name: trip.name && trip.cityId === c.id ? trip.name : `${c.name} Getaway`,
-              })
-            }
+            disabled={busy !== null}
+            onClick={() => selectDestination(c.id, c.name)}
             className={cn(
               "tap relative h-36 overflow-hidden rounded-3xl text-left shadow-soft",
               trip.cityId === c.id && "ring-4 ring-primary",
@@ -344,7 +458,7 @@ function StepDestination({ trip, set }: StepProps) {
 
 function nextSaturday(iso: string) {
   const dow = new Date(`${iso}T12:00:00Z`).getUTCDay();
-  return addDays(iso, (6 - dow + 7) % 7 || 7);
+  return addDays(iso, (6 - dow + 7) % 7);
 }
 
 function StepDates({ trip, set }: StepProps) {
@@ -354,7 +468,11 @@ function StepDates({ trip, set }: StepProps) {
       ? tripLength(trip.startDate, trip.endDate)
       : 0;
   const quick = [
-    { label: "This weekend", start: nextSaturday(today), len: 2 },
+    {
+      label: new Date(today + "T12:00:00Z").getUTCDay() === 0 ? "Next weekend" : "This weekend",
+      start: nextSaturday(today),
+      len: 2,
+    },
     { label: "Next week", start: addDays(today, 7), len: 5 },
     { label: "In a month", start: addDays(today, 30), len: 5 },
     { label: "In 3 months", start: addDays(today, 90), len: 7 },
@@ -387,16 +505,23 @@ function StepDates({ trip, set }: StepProps) {
         })}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Start date">
+        <Field
+          label="Start date"
+          error={
+            trip.status === "draft" && trip.startDate && trip.startDate < today
+              ? "Choose today or later."
+              : undefined
+          }
+        >
           <input
             type="date"
-            min={today}
+            min={trip.status === "draft" ? today : undefined}
             className={inputCls}
             value={trip.startDate}
             onChange={(e) =>
               set({
                 startDate: e.target.value,
-                endDate: addDays(e.target.value, Math.max(1, days || 4) - 1),
+                endDate: e.target.value ? addDays(e.target.value, (days || 4) - 1) : "",
               })
             }
           />
@@ -405,12 +530,13 @@ function StepDates({ trip, set }: StepProps) {
           label="End date"
           error={
             trip.endDate && trip.startDate && trip.endDate < trip.startDate
-              ? "End date must be after the start date"
+              ? "End date must be on or after the start date"
               : undefined
           }
         >
           <input
             type="date"
+            disabled={!trip.startDate}
             min={trip.startDate || today}
             className={inputCls}
             value={trip.endDate}
@@ -454,17 +580,11 @@ function StepDates({ trip, set }: StepProps) {
 }
 
 function StepBudget({ trip, set }: StepProps) {
-  const city = getCity(trip.cityId);
-  const days = trip.startDate ? tripLength(trip.startDate, trip.endDate) : 4;
-  // Stay + food + local transport for these dates, plus a typical allowance for sights.
-  const suggested = city
-    ? Math.round(
-        (total(estimateBudget({ ...trip, endDate: trip.endDate || trip.startDate })) +
-          25 * days * trip.travelers) /
-          50,
-      ) * 50
-    : 0;
-  const max = Math.max(5000, Math.ceil((suggested * 2.5) / 1000) * 1000);
+  const freeStay = trip.accommodation === "own";
+  const split = freeStay ? { ...trip.budgetSplit, Accommodation: 0 } : trip.budgetSplit;
+  const days = trip.startDate && trip.endDate ? tripLength(trip.startDate, trip.endDate) : 1;
+  const planned = trip.days.length ? total(estimateBudget(trip)) : 0;
+  const max = Math.max(5000, Math.ceil(Math.max(planned, trip.budget) / 1000) * 1000);
   const perDay = trip.budget / Math.max(1, days) / Math.max(1, trip.travelers);
   return (
     <>
@@ -473,7 +593,7 @@ function StepBudget({ trip, set }: StepProps) {
         <div className="flex items-end justify-between gap-3">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
-              Total trip budget
+              Total for all travelers
             </p>
             <p
               key={trip.budget}
@@ -516,18 +636,22 @@ function StepBudget({ trip, set }: StepProps) {
             value={trip.budget || ""}
             onChange={(e) => set({ budget: Number(e.target.value) })}
           />
-          {city && suggested > 0 && (
+          {planned > 0 && (
             <button
               type="button"
-              onClick={() => set({ budget: suggested })}
+              onClick={() => set({ budget: planned })}
               className={pillButton({ variant: "soft", size: "sm" })}
             >
-              <Wand2 className="h-4 w-4" />
-              Use typical: {money(suggested, trip.currency)}
+              Use plan estimate · {money(planned, trip.currency)}
             </button>
           )}
         </div>
       </div>
+      {trip.budget <= 0 && (
+        <p role="alert" className="text-sm font-bold text-destructive">
+          Enter a total budget greater than zero to continue.
+        </p>
+      )}
       <StepSlider
         label="Budget style"
         stops={BUDGET_STOPS}
@@ -537,7 +661,11 @@ function StepBudget({ trip, set }: StepProps) {
       <div>
         <p className="mb-2 text-sm font-bold">Where will you stay?</p>
         <ChoiceCards
-          options={STAY_CHOICES}
+          options={STAY_CHOICES.map((option) =>
+            option.value === "own"
+              ? { ...option, desc: money(0, trip.currency) + " · Free stay" }
+              : option,
+          )}
           multi={false}
           columns={4}
           value={[trip.accommodation ?? "hotel"]}
@@ -552,15 +680,15 @@ function StepBudget({ trip, set }: StepProps) {
               <span className="flex justify-between text-sm font-bold">
                 <span>{k}</span>
                 <span>
-                  {trip.budgetSplit[k]}% ·{" "}
-                  {money((trip.budget * trip.budgetSplit[k]) / 100, trip.currency)}
+                  {split[k]}% · {money((trip.budget * split[k]) / 100, trip.currency)}
                 </span>
               </span>
               <input
                 type="range"
                 min={0}
                 max={80}
-                value={trip.budgetSplit[k]}
+                disabled={freeStay && k === "Accommodation"}
+                value={split[k]}
                 onChange={(e) =>
                   set({ budgetSplit: { ...trip.budgetSplit, [k]: Number(e.target.value) } })
                 }
@@ -655,6 +783,7 @@ function StepTravelers({ trip, set }: StepProps) {
 }
 
 function StepPrefs({ trip, set }: StepProps) {
+  const modes = trip.transportModes ?? [trip.transport];
   return (
     <>
       <h2 className="text-2xl font-semibold">How do you like your days?</h2>
@@ -677,12 +806,40 @@ function StepPrefs({ trip, set }: StepProps) {
         </Group>
       </div>
       <Group title="Getting around">
+        <p className="mb-3 text-sm text-muted-foreground">
+          Pick as many as you like. The map suggests routes from your choices.
+        </p>
         <ChoiceCards
           options={TRANSPORT_CHOICES}
-          multi={false}
-          value={[trip.transport]}
-          onChange={(v) => set({ transport: v[0] ?? "walk" })}
+          value={modes}
+          onChange={(selected) =>
+            set({
+              transportModes: selected,
+              transport: selected.includes(trip.transport)
+                ? trip.transport
+                : (selected[0] ?? trip.transport),
+            })
+          }
         />
+        {modes.length > 1 && (
+          <div className="mt-4">
+            <Field label="Default for travel times and costs">
+              <select
+                className={inputCls}
+                value={trip.transport}
+                onChange={(e) => set({ transport: e.target.value as Mode })}
+              >
+                {TRANSPORT_CHOICES.filter((choice) => modes.includes(choice.value)).map(
+                  ({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ),
+                )}
+              </select>
+            </Field>
+          </div>
+        )}
       </Group>
       <Group title="Food needs">
         <ChoiceCards
