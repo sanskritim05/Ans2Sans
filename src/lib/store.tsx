@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Logo } from "@/components/app/Logo";
 import { getCity, getPlace, registerCities, registerPlaces } from "@/data/registry";
 import { fetchSession, loadStateFn, saveStateFn } from "@/server/fns";
+import { savedAccommodation } from "./types";
 import { localISO } from "./dates";
 import type {
   AppNotification,
@@ -74,6 +75,7 @@ export function emptyState(): AppState {
     taste: {},
     notifications: [],
     settings: {
+      temperatureUnit: "C",
       notifReminders: true,
       notifPlanning: true,
       notifMemories: true,
@@ -95,7 +97,14 @@ function stripSamples(s: AppState): AppState {
   const trips = rest.trips.filter((t) => !sample(t as Legacy));
   return {
     ...rest,
-    trips: trips.map(({ demo: _d, ...t }: Trip & Legacy) => t),
+    settings: {
+      ...rest.settings,
+      temperatureUnit: rest.settings.temperatureUnit === "F" ? "F" : "C",
+    },
+    trips: trips.map(({ demo: _d, ...t }: Trip & Legacy) => ({
+      ...t,
+      accommodation: savedAccommodation(t.accommodation),
+    })),
     bucket: rest.bucket
       .filter((b) => !(b as Legacy).demo)
       .map(({ demo: _d, ...b }: BucketItem & Legacy) => b),

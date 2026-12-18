@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { getPlace } from "@/data/registry";
 import { crowdAt, crowdLabel } from "@/lib/crowds";
-import { isIndoor } from "@/lib/itinerary";
+import { isIndoor, mealLabels } from "@/lib/itinerary";
 import { fmtDuration, fmtHours, fmtTime } from "@/lib/dates";
 import type { Activity, Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -144,6 +144,11 @@ export function Timeline({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {a.meal && (
+                          <Tag tone="butter">
+                            {a.meal === "lunch" ? "Lunch" : mealLabels[a.meal]}
+                          </Tag>
+                        )}
                         {priorityIds.has(place.id) ? (
                           <Tag tone="sea" className="py-0.5 text-[10px]">
                             Must-Visit
@@ -164,7 +169,9 @@ export function Timeline({
                       </div>
                       <p className="mt-1 font-bold leading-tight">{place.name}</p>
                       <p className="line-clamp-2 text-xs text-muted-foreground">
-                        {place.description}
+                        {place.film
+                          ? `${place.film.title} · ${place.film.scene}`
+                          : place.description}
                       </p>
                       <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] font-bold text-muted-foreground">
                         <span className="flex items-center gap-0.5">

@@ -1,3 +1,4 @@
+import type { TemperatureUnit } from "./temperature";
 export type Interest =
   | "Nature"
   | "Food"
@@ -38,7 +39,11 @@ export type Category =
   | "Adventure"
   | "Entertainment";
 export const INDOOR_CATEGORIES: Category[] = ["Museum", "Food", "Shopping", "Entertainment"];
-export type Accommodation = "hostel" | "hotel" | "airbnb" | "resort";
+export type Accommodation = "own" | "hotel" | "airbnb" | "resort";
+
+export function savedAccommodation(value: Accommodation | "hostel" | undefined): Accommodation {
+  return value === "hostel" ? "own" : (value ?? "hotel");
+}
 export type Mode = "walk" | "transit" | "drive";
 export type Pace = "relaxed" | "balanced" | "packed";
 export type BudgetStyle = "budget" | "moderate" | "luxury";
@@ -90,14 +95,15 @@ export type Place = {
   close: number;
   tags: Interest[];
   address?: string;
-  film?: { title: string; kind: "Movie" | "TV"; scene: string };
+  eventDate?: string;
+  film?: { title: string; kind: "Movie" | "TV"; scene: string; sourceUrl?: string };
   funFact?: string;
   /** Relative popularity (e.g. monthly page views). Low values mark hidden gems. */
   popularity?: number;
   indoor?: boolean;
   /** Dietary options a restaurant is known to cater for. */
   diet?: string[];
-  source?: "wiki" | "ai";
+  source?: "wiki" | "ai" | "osm" | "nyc" | "custom";
   wiki?: string;
 };
 
@@ -112,6 +118,7 @@ export type Activity = {
   kind: "place" | "meal";
   placeId: string | null;
   label?: string;
+  meal?: "lunch" | "snack" | "dinner";
   start: number; // minutes from midnight
   duration: number;
   travelMin: number; // travel time from previous stop
@@ -119,7 +126,7 @@ export type Activity = {
   conflict?: string | null;
 };
 
-export type Day = { date: string; activities: Activity[] };
+export type Day = { date: string; startHour?: number; activities: Activity[] };
 
 export type Photo = {
   id: string;
@@ -204,7 +211,10 @@ export type Trip = {
   interests: Interest[];
   pace: Pace;
   walking: "low" | "medium" | "high";
+  /** Default for the timetable, directions and budget. */
   transport: Mode;
+  /** Older trips only stored the default. */
+  transportModes?: Mode[];
   dietary: string[];
   startHour: number;
   status: "draft" | "planned";
@@ -223,7 +233,7 @@ export type Trip = {
 
 export type BucketItem = {
   id: string;
-  kind: "destination" | "attraction" | "restaurant";
+  kind: "destination" | "attraction" | "restaurant" | "store";
   refId: string; // city id or place id
   savedAt: string;
   visited: boolean;
@@ -264,6 +274,7 @@ export type AppState = {
   taste: Record<string, number>;
   notifications: AppNotification[];
   settings: {
+    temperatureUnit: TemperatureUnit;
     notifReminders: boolean;
     notifPlanning: boolean;
     notifMemories: boolean;

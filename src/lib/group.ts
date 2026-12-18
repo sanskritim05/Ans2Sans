@@ -4,6 +4,7 @@
  * while additive things (members, suggestions & votes, photos, check-ins) are merged
  * so nobody's contribution is lost.
  */
+import { savedAccommodation } from "./types";
 import type { Activity, City, Day, GroupMember, Place, Suggestion, Trip } from "./types";
 
 export const SHARED_KEYS = [
@@ -24,6 +25,7 @@ export const SHARED_KEYS = [
   "pace",
   "walking",
   "transport",
+  "transportModes",
   "dietary",
   "startHour",
   "status",
@@ -154,6 +156,7 @@ export function applyShared(local: Trip | undefined, shared: SharedTrip, version
   return {
     ...base,
     ...plan,
+    accommodation: savedAccommodation(plan.accommodation),
     group: plan.group ? { ...plan.group, shared: true, version } : null,
     updatedAt: new Date().toISOString(),
   };

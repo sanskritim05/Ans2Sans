@@ -35,7 +35,7 @@ import {
   Sparkles,
   Sun,
   Sunrise,
-  Tent,
+  KeyRound,
   Ticket,
   TrainFront,
   TreePalm,
@@ -107,7 +107,7 @@ export const DESTINATION_CHOICES: Choice<string>[] = [
 ];
 
 export const BUDGET_STOPS: Stop<BudgetStyle>[] = [
-  { value: "budget", label: "Budget", desc: "Hostels, street food, free sights", icon: Wallet },
+  { value: "budget", label: "Budget", desc: "Street food and free sights", icon: Wallet },
   { value: "moderate", label: "Moderate", desc: "Comfy stays and a few splurges", icon: Sparkles },
   { value: "luxury", label: "Luxury", desc: "Five stars and tasting menus", icon: Gem },
 ];
@@ -137,7 +137,7 @@ export const TRAVELER_CHOICES: Choice<Trip["travelerType"]>[] = [
 ];
 
 export const STAY_CHOICES: Choice<Accommodation>[] = [
-  { value: "hostel", label: "Hostel", desc: "Social & cheap", icon: Tent },
+  { value: "own", label: "Own place", desc: "Free stay", icon: KeyRound },
   { value: "airbnb", label: "Rental", desc: "A home away", icon: House },
   { value: "hotel", label: "Hotel", desc: "Easy & comfy", icon: Hotel },
   { value: "resort", label: "Resort", desc: "Pools & pampering", icon: BedDouble },

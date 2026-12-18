@@ -20,9 +20,9 @@ import { EXPENSE_CATEGORIES, type ExpenseCategory } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Chip } from "@/components/app/ui";
 import { getPlace } from "@/data/registry";
-import { cheaperOptions, estimateBudget, STAY, total } from "@/lib/budget";
+import { budgetBreakdown, cheaperOptions, STAY, total } from "@/lib/budget";
 import { layoutDay } from "@/lib/itinerary";
-import type { Accommodation } from "@/lib/types";
+import type { Accommodation, Mode } from "@/lib/types";
 import { seo } from "@/lib/seo";
 import { palette, type PaletteColor } from "@/lib/theme";
 
@@ -58,14 +58,9 @@ function Budget() {
         <PageHeader title="Trip not found" />
       </Page>
     );
-  const est = estimateBudget(trip);
+  const { estimate: est, perDay } = budgetBreakdown(trip);
   const estTotal = total(est);
   const savings = estTotal > trip.budget * 0.95 ? cheaperOptions(trip) : [];
-  const perDay = trip.days.map(
-    (d) =>
-      d.activities.reduce((s2, a) => s2 + (getPlace(a.placeId)?.cost ?? 0), 0) * trip.travelers +
-      (est.Food + est.Accommodation + est.Transportation) / Math.max(1, trip.days.length),
-  );
   const applySaving = (sv: (typeof savings)[number]) => {
     if (sv.kind === "swap") {
       updateTrip(id, (t) => ({
@@ -90,7 +85,7 @@ function Budget() {
                       : a,
                   ),
                   getPlace,
-                  t.startHour * 60,
+                  (d.startHour ?? t.startHour) * 60,
                   t.transport,
                 ).activities,
               }
@@ -102,7 +97,11 @@ function Budget() {
       updateTrip(id, (t) => ({ ...t, accommodation: sv.to }));
       toast.success(`Switched to ${STAY[sv.to].label.toLowerCase()}`);
     } else {
-      updateTrip(id, (t) => ({ ...t, transport: "transit" }));
+      updateTrip(id, (t) => ({
+        ...t,
+        transport: "transit",
+        transportModes: [...new Set<Mode>([...(t.transportModes ?? [t.transport]), "transit"])],
+      }));
       toast.success("Switched to public transit");
     }
   };
@@ -209,6 +208,50 @@ function Budget() {
           </div>
         </div>
         <ProgressBar value={pct} tone={pct > 100 ? "sea" : "blush"} className="mt-4" />
+        <details className="mt-4 border-t pt-3 text-sm">
+          <summary className="cursor-pointer font-bold">How is this calculated?</summary>
+          <p className="my-3">
+            Your total budget is the spending limit you set for everyone. Logged expenses reduce
+            your remaining budget. The estimate below changes as you edit your itinerary.
+          </p>
+          <dl className="space-y-2">
+            {(
+              [
+                [
+                  "Accommodation",
+                  "Estimated nightly cost for your selected stay and group size. Own place is free.",
+                ],
+                [
+                  "Food",
+                  "Listed restaurant and café prices per traveler. Breaks without a venue cost nothing.",
+                ],
+                [
+                  "Transportation",
+                  "Estimated fares between scheduled stops only. Walking is free.",
+                ],
+                ["Attractions", "Listed admission prices per traveler."],
+                ["Shopping", "Only listed stop prices count. Purchases are up to you."],
+              ] as const
+            ).map(([category, explanation]) => (
+              <div key={category}>
+                <dt className="flex justify-between gap-2 font-semibold">
+                  <span>{category}</span>
+                  <span>{money(est[category], trip.currency)}</span>
+                </dt>
+                <dd className="text-xs text-muted-foreground">{explanation}</dd>
+              </div>
+            ))}
+            <div className="flex justify-between border-t pt-2 font-bold">
+              <dt>Estimated total</dt>
+              <dd>{money(estTotal, trip.currency)}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Skipped stops and places outside the itinerary are excluded.
+            {trip.currency !== "USD" &&
+              " Prices use USD amounts. Changing the currency changes the display symbol without converting prices."}
+          </p>
+        </details>
       </Card>
 
       {savings.length > 0 && (
@@ -264,6 +307,7 @@ function Budget() {
               onClick={() => updateTrip(id, (t) => ({ ...t, accommodation: k }))}
             >
               {STAY[k].label}
+              {k === "own" && ` · ${money(0, trip.currency)}`}
             </Chip>
           ))}
         </div>
@@ -390,8 +434,7 @@ function Budget() {
       </section>
       <div className="mt-4">
         <EstimateNote>
-          Estimates use typical {trip.budgetStyle} costs for this destination, your accommodation
-          choice, entry prices and travel between stops. Actual expenses are what you log.
+          Estimates use your itinerary and selected stay. Actual expenses are what you log.
         </EstimateNote>
       </div>
 

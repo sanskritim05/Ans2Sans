@@ -10,6 +10,10 @@ export const PACE_CAPACITY: Record<Pace, number> = {
 const DAY_END = 21 * 60; // latest a stop may start
 const LUNCH_AFTER = 12 * 60;
 const LUNCH_MIN = 60;
+type Meal = NonNullable<Activity["meal"]>;
+export const mealLabels = { lunch: "Lunch break", snack: "Coffee or snack", dinner: "Dinner" };
+const mealStart = { lunch: 11 * 60 + 45, snack: 15 * 60, dinner: 18 * 60 + 30 };
+const mealLatest = { lunch: 14 * 60, snack: 16 * 60 + 30, dinner: 21 * 60 };
 
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371;
@@ -44,18 +48,20 @@ export function layoutDay(
   floorMin = 0,
 ) {
   let t = startMin;
+  let nextMeal = 0;
   let prev: Place | undefined;
   const conflicts: string[] = [];
   const out = acts.map((a) => {
     const place = lookup(a.placeId ?? "");
     if (a.status !== "pending") {
       t = Math.max(t, a.start + a.duration);
+      if (a.meal && a.status === "done") nextMeal = t + 90;
       if (place) prev = place;
       return { ...a };
     }
     t = Math.max(t, floorMin);
     const travel = place && prev ? travelMinutes(prev, place, mode) : 0;
-    let start = t + travel;
+    let start = Math.max(t + travel, a.meal ? Math.max(mealStart[a.meal], nextMeal) : 0);
     let conflict: string | null = null;
     if (place) {
       start = Math.max(start, place.open * 60);
@@ -70,6 +76,7 @@ export function layoutDay(
       conflicts.push(conflict);
     }
     t = start + a.duration;
+    if (a.meal) nextMeal = t + 90;
     return { ...a, start, travelMin: travel, conflict };
   });
   return { activities: out, conflicts };
@@ -91,13 +98,120 @@ export type GenerateInput = {
 
 export type GenerateResult = { days: Day[]; unscheduled: { placeId: string; reason: string }[] };
 
-/**
- * Deterministic itinerary generator. Must-visit places are seeded first each day,
- * nearby places are grouped together, opening hours and daily capacity are respected,
- * and a lunch break is inserted around midday.
- */
 export function isIndoor(p: Place) {
   return p.indoor ?? ["Museum", "Food", "Shopping", "Entertainment"].includes(p.category);
+}
+
+function isCafe(p: Place) {
+  return /\b(caff?e|coffee|espresso|bakery|dessert|gelato|ice cream|tea house|boba|pastry|donuts?)\b/i.test(
+    (p.name + " " + p.description.split(" · ")[0]).normalize("NFD").replace(/\p{M}/gu, ""),
+  );
+}
+
+/** Slot food into the existing sightseeing order. Try real venues before a generic break. */
+export function spaceMeals(
+  day: Day,
+  ctx: Pick<GenerateInput, "lookup" | "mode" | "startHour">,
+  food: Activity[] = [],
+  cap = Infinity,
+) {
+  const { lookup, mode } = ctx;
+  const start = (day.startHour ?? ctx.startHour) * 60;
+  const restaurants = [...food];
+  const sights = day.activities.filter((a) => {
+    if (a.status !== "pending") return true;
+    if (a.kind === "meal") return false;
+    if (a.placeId && lookup(a.placeId)?.category === "Food") {
+      restaurants.push(a);
+      return false;
+    }
+    return true;
+  });
+  if (!sights.length && !restaurants.length) return day;
+  const layout = (items: Activity[]) => layoutDay(items, lookup, start, mode).activities;
+  let plan = layout(sights);
+  const lastEnd = () =>
+    plan.length ? plan[plan.length - 1]!.start + plan[plan.length - 1]!.duration : start;
+  const fixed = plan.filter((a) => a.status !== "pending").length;
+  const used = new Set<string>();
+  const hasMeal = (a: Activity) =>
+    a.kind === "meal" || !!a.meal || (!!a.placeId && lookup(a.placeId)?.category === "Food");
+  // Six hours including lunch, before optional stops and time waiting for dinner.
+  const fullDay =
+    sights.length > 0 &&
+    lastEnd() - start + (start <= LUNCH_AFTER && lastEnd() >= LUNCH_AFTER ? LUNCH_MIN : 0) >=
+      6 * 60;
+  const insert = (meal: Meal, fallback: boolean) => {
+    if (plan.some((a) => a.meal === meal)) return;
+    const candidates = restaurants.filter((a) => {
+      const p = lookup(a.placeId ?? "");
+      return (
+        p &&
+        !used.has(a.id) &&
+        (!p.eventDate || p.eventDate === day.date) &&
+        (meal === "snack" ? isCafe(p) : !isCafe(p))
+      );
+    });
+    if (fallback)
+      candidates.push({
+        id: `meal-${day.date}-${meal}`,
+        kind: "meal",
+        placeId: null,
+        label: mealLabels[meal],
+        start: 0,
+        travelMin: 0,
+        duration: meal === "snack" ? 25 : 60,
+        status: "pending",
+      });
+    let best: { score: number; items: Activity[]; id: string } | undefined;
+    for (const [rank, a] of candidates.entries()) {
+      for (let i = fixed; i <= plan.length; i++) {
+        if ((i && hasMeal(plan[i - 1]!)) || (i < plan.length && hasMeal(plan[i]!))) continue;
+        if (meal === "snack" && (i === 0 || i === plan.length)) continue;
+        const items = layout([...plan.slice(0, i), { ...a, meal }, ...plan.slice(i)]);
+        const stop = items[i]!;
+        if (
+          stop.start > mealLatest[meal] ||
+          items.some(
+            (x) =>
+              x.status === "pending" &&
+              (x.conflict || (x.meal ? x.start > mealLatest[x.meal] : x.start >= DAY_END)),
+          )
+        )
+          continue;
+        const meals = items.filter(hasMeal);
+        if (
+          meals.some(
+            (m, j) => j > 0 && m.start - (meals[j - 1]!.start + meals[j - 1]!.duration) < 90,
+          )
+        )
+          continue;
+        const time = items.reduce(
+          (sum, x) => sum + (x.kind === "place" ? x.duration + x.travelMin : 0),
+          0,
+        );
+        if (time > cap) continue;
+        const target = meal === "lunch" ? 750 : meal === "snack" ? 930 : 1110;
+        const score =
+          (a.kind === "meal" ? 10000 : rank * 3) +
+          // Leave a sight on each side of the optional afternoon break.
+          (meal === "lunch" && fullDay && plan.length - i < 2 ? 65 : 0) +
+          Math.max(0, stop.start - (i ? plan[i - 1]!.start + plan[i - 1]!.duration : start) - 30) +
+          Math.abs(stop.start - target) +
+          items.reduce((sum, x) => sum + x.travelMin, 0);
+        if (!best || score < best.score) best = { score, items, id: a.id };
+      }
+    }
+    if (best) {
+      plan = best.items;
+      used.add(best.id);
+    }
+  };
+
+  if (start <= mealLatest.lunch) insert("lunch", lastEnd() >= LUNCH_AFTER && start <= 13 * 60);
+  if (start <= mealLatest.dinner) insert("dinner", lastEnd() >= 15 * 60 || fullDay);
+  if (fullDay && plan.some((a) => a.meal === "dinner")) insert("snack", true);
+  return { ...day, activities: plan };
 }
 
 export function generateItinerary(input: GenerateInput): GenerateResult {
@@ -124,18 +238,18 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
     const date = addDays(input.startDate, d);
     const rainy = !!input.weather?.[date]?.rainy;
 
+    // Leave room for selected food stops in the daily activity allowance.
+    const venues = remaining.filter(
+      ({ place }) => place.category === "Food" && (!place.eventDate || place.eventDate === date),
+    );
+    const allowance =
+      venues
+        .filter(({ place }) => !isCafe(place))
+        .slice(0, 2)
+        .reduce((sum, { place }) => sum + place.duration + 15, 0) +
+      (venues.some(({ place }) => isCafe(place)) ? 40 : 0);
     for (;;) {
-      if (!lunch && t >= LUNCH_AFTER && acts.length) {
-        acts.push({
-          id: `meal-${d}`,
-          kind: "meal",
-          placeId: null,
-          label: "Lunch break",
-          start: t,
-          duration: LUNCH_MIN,
-          travelMin: 0,
-          status: "pending",
-        });
+      if (!lunch && t >= LUNCH_AFTER && t <= mealLatest.lunch && acts.length) {
         t += LUNCH_MIN;
         lunch = true;
       }
@@ -153,11 +267,16 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
       };
       const ranked = [...remaining].sort((a, b) => cost(a) - cost(b));
       const pick = ranked.find(({ place }) => {
+        if (place.category === "Food" || (place.eventDate && place.eventDate !== date))
+          return false;
         const travel = here ? travelMinutes(here, place, input.mode) : 0;
         const start = Math.max(t + travel, place.open * 60);
         return (
           start + place.duration <= place.close * 60 &&
-          used + travel + place.duration <= cap &&
+          used + travel + place.duration <=
+            (acts.length && d + 1 < n && !place.eventDate
+              ? cap - Math.min(allowance, cap / 3)
+              : cap) &&
           start < DAY_END
         );
       });
@@ -178,16 +297,33 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
       prev = pick.place;
       remaining.splice(remaining.indexOf(pick), 1);
     }
-    const laid = layoutDay(acts, input.lookup, input.startHour * 60, input.mode);
-    days.push({ date, activities: laid.activities });
+    const food = venues.map(({ place }): Activity => ({
+      id: `${place.id}-d${d}`,
+      kind: "place",
+      placeId: place.id,
+      start: 0,
+      travelMin: 0,
+      duration: place.duration,
+      status: "pending",
+    }));
+    const planned = spaceMeals({ date, activities: acts }, input, food, cap);
+    days.push(planned);
+    for (const a of planned.activities) {
+      if (!a.meal || !a.placeId) continue;
+      const index = remaining.findIndex((x) => x.place.id === a.placeId);
+      if (index >= 0) remaining.splice(index, 1);
+    }
   }
 
   const unscheduled = remaining.map(({ s, place }) => ({
     placeId: place.id,
-    reason:
-      place.close - place.open < place.duration / 60
-        ? `${place.name} isn't open long enough for a full visit.`
-        : `${s.priority ? "Must-visit, but it " : "It "}didn't fit into ${n} day${n > 1 ? "s" : ""} at a ${input.pace} pace. Try adding a day or removing a stop.`,
+    reason: place.eventDate
+      ? `This pop-up is only available on ${place.eventDate}. Check your dates and schedule.`
+      : place.category === "Food"
+        ? "No suitable meal or coffee break was available during opening hours."
+        : place.close - place.open < place.duration / 60
+          ? `${place.name} isn't open long enough for a full visit.`
+          : `${s.priority ? "Must-visit, but it " : "It "}didn't fit into ${n} day${n > 1 ? "s" : ""} at a ${input.pace} pace. Try adding a day or removing a stop.`,
   }));
   return { days, unscheduled };
 }
@@ -304,8 +440,7 @@ export function replanDay(
     }
     case "rearrange": {
       const fixed = acts.filter((a) => a.status !== "pending");
-      const pending = acts.filter((a) => a.status === "pending" && a.kind === "place");
-      const meals = acts.filter((a) => a.status === "pending" && a.kind === "meal");
+      const pending = acts.filter((a) => a.status === "pending" && a.kind === "place" && !a.meal);
       let cur = ctx.lookup([...fixed].reverse().find((a) => a.placeId)?.placeId ?? "");
       const ordered: Activity[] = [];
       const left = [...pending];
@@ -323,10 +458,10 @@ export function replanDay(
         ordered.push(next);
         cur = ctx.lookup(next.placeId ?? "");
       }
-      if (meals.length && ordered.length > 1)
-        ordered.splice(Math.ceil(ordered.length / 2), 0, ...meals);
-      else ordered.push(...meals);
-      acts = [...fixed, ...ordered];
+      let index = 0;
+      acts = acts.map((a) =>
+        a.status === "pending" && a.kind === "place" && !a.meal ? ordered[index++]! : a,
+      );
       notes.push("Reordered remaining stops to reduce travel, keeping must-visits early.");
       break;
     }

@@ -1,3 +1,4 @@
+import { removeDay } from "./remove-day";
 import { describe, expect, it } from "vitest";
 import { getPlace } from "@/data/registry";
 import "./test-fixtures";
@@ -147,10 +148,16 @@ describe("crowd model", () => {
 });
 
 describe("budget", () => {
-  it("hostels cost less than resorts", () => {
-    expect(estimateBudget({ ...paris, accommodation: "hostel" }).Accommodation).toBeLessThan(
-      estimateBudget({ ...paris, accommodation: "resort" }).Accommodation,
-    );
+  it("charges nothing for an own place across all nights and travelers", () => {
+    const paid = estimateBudget({ ...paris, accommodation: "hotel" });
+    expect(estimateBudget({ ...paris, accommodation: "own" })).toEqual({
+      ...paid,
+      Accommodation: 0,
+    });
+  });
+  it("updates saved hostel selections to own place", () => {
+    const state = migrate({ ...emptyState(), trips: [{ ...paris, accommodation: "hostel" }] });
+    expect(state?.trips[0]?.accommodation).toBe("own");
   });
   it("offers savings that actually reduce the estimate", () => {
     const rich: Trip = { ...paris, accommodation: "resort", budget: 100 };
@@ -401,5 +408,56 @@ describe("text style", async () => {
     expect(tidy("A bridge \u2014 the oldest in town.")).toBe("A bridge, the oldest in town.");
     expect(tidy("Built in 1886 \u2014.")).toBe("Built in 1886.");
     expect(tidy("No dashes here")).toBe("No dashes here");
+  });
+});
+
+describe("removing an itinerary day", () => {
+  it("shortens either end without changing other dates or losing places", () => {
+    const first = removeDay(paris, paris.startDate, getPlace);
+    expect(first.days).toEqual(paris.days.slice(1));
+    expect(first.startDate).toBe("2026-12-20");
+    expect(first.endDate).toBe(paris.endDate);
+    for (const activity of paris.days[0]!.activities) {
+      if (activity.placeId)
+        expect(first.unscheduled.map((u) => u.placeId)).toContain(activity.placeId);
+    }
+    const last = removeDay(paris, paris.endDate, getPlace);
+    expect(last.endDate).toBe("2026-12-22");
+    expect(last.days).toEqual(paris.days.slice(0, -1));
+    expect(last.budget).toBe(paris.budget);
+    expect(total(estimateBudget(last))).toBeLessThan(total(estimateBudget(paris)));
+  });
+  it("keeps later stops together and sets aside events whose date no longer fits", () => {
+    const activity = paris.days[0]!.activities.find((a) => a.placeId)!;
+    const trip = {
+      ...paris,
+      days: paris.days.map((day, i) => ({
+        ...day,
+        startHour: 10,
+        activities:
+          i === 2
+            ? [
+                { ...activity, placeId: "popup" },
+                { ...activity, placeId: "eiffel" },
+              ]
+            : [],
+      })),
+    };
+    const result = removeDay(trip, "2026-12-20", (id) =>
+      id === "popup" ? { ...getPlace("eiffel")!, eventDate: "2026-12-21" } : getPlace(id),
+    );
+    expect(result.days.map((d) => d.date)).toEqual([
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+      "2026-12-22",
+    ]);
+    expect(result.days[1]).toMatchObject({ startHour: 10, activities: [{ placeId: "eiffel" }] });
+    expect(result.unscheduled.some((u) => u.placeId === "popup")).toBe(true);
+  });
+  it("keeps the last remaining day and ignores an outdated date", () => {
+    const single = { ...paris, days: paris.days.slice(0, 1) };
+    expect(removeDay(single, paris.startDate, getPlace)).toBe(single);
+    expect(removeDay(paris, "2020-12-20", getPlace)).toBe(paris);
   });
 });
