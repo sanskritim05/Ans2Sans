@@ -142,24 +142,43 @@ export async function enrichPlaces(
   return [...updated, ...(await fillPhotos(extras, () => city.name).catch(() => extras))];
 }
 
-/** "pending:City|Country" ids name the city an AI filming spot is in. */
-const pendingPlaceCity = (p: Place) =>
-  p.cityId.startsWith("pending:") ? p.cityId.slice(8).replace("|", " ") : "";
-
 /** Filming locations for any movie/show (AI), grounded via Wikipedia. Null when AI is unavailable. */
-export async function findFilmingLocations(title: string): Promise<{
+export async function findFilmingLocations(
+  title: string,
+  city?: string,
+): Promise<{
   title: string;
   kind: "Movie" | "TV";
   places: Place[];
   cities: { name: string; country: string; lat: number; lng: number }[];
 } | null> {
-  const res = await aiFilmingFn({ data: { title } }).catch(() => null);
+  const res = await aiFilmingFn({ data: { title, ...(city ? { city } : {}) } }).catch(() => null);
   if (!res) return null;
-  const wiki = await resolveTitles(res.locations.map((l) => l.wikipediaTitle)).catch(() => null);
-  const places: Place[] = res.locations.map((l) => {
+  const locations = res.locations.filter(
+    (l) =>
+      l.visitable &&
+      l.name.trim() &&
+      l.city.trim() &&
+      Math.abs(l.lat) <= 90 &&
+      Math.abs(l.lng) <= 180 &&
+      (l.lat !== 0 || l.lng !== 0),
+  );
+  const wiki = await resolveTitles(
+    locations.map((l) => l.wikipediaTitle),
+    AbortSignal.timeout(4500),
+  ).catch(() => null);
+  const places: Place[] = locations.map((l) => {
+    const locationKey = [res.title, l.city, l.name]
+      .map((value) =>
+        value
+          .toLowerCase()
+          .normalize("NFKC")
+          .replace(/[^\p{L}\p{N}]+/gu, "-"),
+      )
+      .join("-");
     const w = l.wikipediaTitle ? wiki?.get(l.wikipediaTitle) : null;
     return {
-      id: `film-${slug(res.title)}-${slug(l.name)}`,
+      id: `film-${locationKey}`,
       cityId: `pending:${l.city}|${l.country}`,
       name: l.name,
       category: toCategory(l.category),
@@ -180,16 +199,15 @@ export async function findFilmingLocations(title: string): Promise<{
       source: "ai",
     };
   });
-  const withPhotos = await fillPhotos(places, (p) => pendingPlaceCity(p)).catch(() => places);
   const cities = [
     ...new Map(
-      res.locations.map((l) => [
+      locations.map((l) => [
         `${l.city}|${l.country}`,
         { name: l.city, country: l.country, lat: l.lat, lng: l.lng },
       ]),
     ).values(),
   ];
-  return { title: res.title, kind: res.kind, places: withPhotos, cities };
+  return { title: res.title, kind: res.kind, places, cities };
 }
 
 export async function aiDestinationIdeas(input: Parameters<typeof aiDestinationsFn>[0]["data"]) {

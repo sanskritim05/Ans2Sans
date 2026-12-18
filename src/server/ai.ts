@@ -227,11 +227,11 @@ const FilmSchema = z.object({
 });
 export type FilmResult = z.infer<typeof FilmSchema>;
 
-export async function filmingLocations(title: string): Promise<FilmResult | null> {
+export async function filmingLocations(title: string, city?: string): Promise<FilmResult | null> {
   return ask(
     FilmSchema,
     "filming_locations",
-    `List up to 10 real, well-documented filming locations for the movie or TV show "${title}". Only include locations you are confident about; use the official title and kind. If you don't recognise the title, return it with an empty locations list.`,
+    `List up to 10 real, well-documented filming locations for the movie or TV show ${JSON.stringify(title)}. ${city ? "Only include locations near " + JSON.stringify(city) + "." : ""} Include only real, publicly viewable filming sites. Each site must appear on camera. Exclude places that merely inspired the show, fictional settings, studio sets, fan recreations and generic city landmarks. Return fewer results when uncertain. Use the real name of the place. For a public exterior visit, set costUsd to zero and use the Landmark category. State when a location is exterior only. Only include locations you are confident about; use the official title and kind. If you don't recognise the title, return it with an empty locations list.`,
   );
 }
 

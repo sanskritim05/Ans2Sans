@@ -10,7 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { City, Place, Trip } from "@/lib/types";
-import { getCity } from "@/data/registry";
+import { getCity, getPlace } from "@/data/registry";
 import { daysUntil, fmtDuration, formatRange, formatShort, tripLength } from "@/lib/dates";
 import { tripPhase, tripProgress } from "@/lib/trip-status";
 import { useApp } from "@/lib/store";
@@ -23,7 +23,7 @@ export function SaveHeart({
   className,
 }: {
   refId: string;
-  kind: "destination" | "attraction" | "restaurant";
+  kind: "destination" | "attraction" | "restaurant" | "store";
   className?: string;
 }) {
   const { isSaved, toggleSave } = useApp();
@@ -35,7 +35,7 @@ export function SaveHeart({
       onClick={(e) => {
         e.stopPropagation();
         e.preventDefault();
-        toggleSave(refId, kind);
+        toggleSave(refId, getPlace(refId)?.category === "Shopping" ? "store" : kind);
       }}
       className={cn(
         "tap flex h-10 w-10 items-center justify-center rounded-full bg-on-photo/90 backdrop-blur",
@@ -133,7 +133,9 @@ export function PlaceRow({
       />
       <div className="min-w-0 flex-1">
         <p className="truncate font-bold">{place.name}</p>
-        <p className="line-clamp-1 text-xs text-muted-foreground">{place.description}</p>
+        <p className="line-clamp-2 text-xs text-muted-foreground">
+          {place.address || place.description}
+        </p>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold text-muted-foreground">
           <span className="flex items-center gap-0.5">
             <Clock className="h-3 w-3" />
@@ -143,6 +145,9 @@ export function PlaceRow({
             <Wallet className="h-3 w-3" />
             {place.cost ? `~${money(place.cost)}` : "Free"}
           </span>
+          {place.eventDate && (
+            <span className="text-primary">Pop-up · {formatShort(place.eventDate)}</span>
+          )}
           {badge}
         </div>
       </div>
@@ -153,67 +158,70 @@ export function PlaceRow({
 
 export function FilmCard({
   place,
-  onAdd,
   cityLabel,
+  action,
+  onAdd,
+  added,
 }: {
   place: Place;
-  onAdd?: () => void;
-  cityLabel?: string | undefined;
+  cityLabel: string;
+  action: string;
+  onAdd: () => void;
+  added: boolean;
 }) {
-  const city = getCity(place.cityId);
-  const where = cityLabel ?? (city ? `${city.name}, ${city.country}` : "");
-  if (!place.film) return null;
+  const film = place.film;
+  if (!film) return null;
   return (
-    <article className="overflow-hidden rounded-3xl bg-card shadow-soft">
-      <div className="relative h-44">
+    <article className="flex flex-col overflow-hidden rounded-2xl border bg-card">
+      {place.image && !place.image.startsWith("data:") && (
         <img
-          src={place.image}
-          alt={place.name}
           loading="lazy"
-          className="h-full w-full object-cover"
+          className="h-36 w-full object-cover"
+          alt={place.name}
+          src={place.image}
         />
-        <SaveHeart refId={place.id} kind="attraction" className="absolute right-3 top-3" />
-        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-foreground/85 px-3 py-1 text-xs font-bold text-background">
-          <Clapperboard className="h-3.5 w-3.5" />
-          {place.film.title}
-        </span>
-      </div>
-      <div className="p-4">
-        <h3 className="text-lg font-semibold">{place.name}</h3>
-        <p className="text-xs font-bold text-muted-foreground">
-          {place.film.kind}
-          {where ? ` · ${where}` : ""}
+      )}
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        <p className="flex items-center gap-2 text-xs font-bold text-primary-strong">
+          <Clapperboard className="size-4 shrink-0" />
+          {film.title} · {cityLabel}
         </p>
-        <p className="mt-2 text-sm">{place.film.scene}</p>
+        <h3 className="text-lg font-semibold">{place.name}</h3>
+        <p className="text-sm">{film.scene}</p>
         {place.address && (
-          <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
-            <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
+          <p className="flex gap-1 text-xs text-muted-foreground">
+            <MapPin className="size-3 shrink-0" />
             {place.address}
           </p>
         )}
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-auto flex flex-wrap items-center gap-3 pt-2 text-xs font-bold">
+          <button className={pillButton({ size: "sm" })} disabled={added} onClick={onAdd}>
+            {added ? "Added" : action}
+          </button>
           <a
             href={`https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`}
             target="_blank"
             rel="noreferrer"
-            className={pillButton({ variant: "outline", size: "xs" })}
+            className="underline"
           >
-            View on Map
+            View map
           </a>
-          {onAdd && (
-            <button onClick={onAdd} className={pillButton({ size: "xs" })}>
-              Add to Trip
-            </button>
+          {place.source === "ai" && (
+            <a
+              className="underline"
+              target="_blank"
+              rel="noreferrer"
+              href={`https://www.google.com/search?q=${encodeURIComponent(film.title + " " + place.name + " filming location")}`}
+            >
+              Check filming details
+            </a>
+          )}
+          {film.sourceUrl?.startsWith("https://") && (
+            <a href={film.sourceUrl} target="_blank" rel="noreferrer" className="underline">
+              Source
+            </a>
           )}
         </div>
-        {place.funFact && (
-          <p className="mt-2 rounded-xl bg-butter/60 p-2 text-xs">
-            <b>Fun fact:</b> {place.funFact}
-          </p>
-        )}
-        <p className="mt-2 text-[10px] text-muted-foreground">
-          Photo shows the real-world location today, not a scene still.
-        </p>
       </div>
     </article>
   );
@@ -231,6 +239,8 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
   const { today } = useApp();
   const city = getCity(trip.cityId);
   const phase = tripPhase(trip, today);
+  const days =
+    trip.startDate && trip.endDate >= trip.startDate ? tripLength(trip.startDate, trip.endDate) : 0;
   const prog = tripProgress(trip);
   const view: TripView =
     phase === "draft"
@@ -242,13 +252,15 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
           : "itinerary";
   return (
     <article className="overflow-hidden rounded-3xl bg-card shadow-soft transition-shadow hover:shadow-lift">
-      <div className="relative h-36">
-        <img
-          src={city?.image}
-          alt={city?.name ?? "Trip"}
-          loading="lazy"
-          className="h-full w-full object-cover"
-        />
+      <div className="travel-gradient relative h-36">
+        {city && (
+          <img
+            src={city.image}
+            alt={city.name}
+            loading="lazy"
+            className="h-full w-full object-cover"
+          />
+        )}
         <div className="photo-fade absolute inset-0" />
         <Tag tone={statusTone[phase]} className="absolute left-3 top-3">
           {statusLabel[phase]}
@@ -270,7 +282,7 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
       </div>
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-bold text-muted-foreground">
-          {trip.startDate ? (
+          {days > 0 ? (
             <span className="flex items-center gap-1">
               <CalendarHeart className="h-3.5 w-3.5" />
               {formatRange(trip.startDate, trip.endDate)}
@@ -278,7 +290,11 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
           ) : (
             <span>Dates not set</span>
           )}
-          {trip.startDate && <span>{tripLength(trip.startDate, trip.endDate)} days</span>}
+          {days > 0 && (
+            <span>
+              {days} {days === 1 ? "day" : "days"}
+            </span>
+          )}
           {phase === "upcoming" && (
             <span className="text-sea">{daysUntil(trip.startDate, today)} days to go</span>
           )}
@@ -286,7 +302,7 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
         </div>
         {phase === "active" && <ProgressBar value={prog.pct} />}
         {phase === "draft" && <ProgressBar value={(Math.min(trip.step, 9) / 9) * 100} tone="sea" />}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <TripLink
             trip={trip}
             view={view}
@@ -320,7 +336,7 @@ export type TripView =
   | "budget"
   | "group";
 
-export function resumeView(trip: Trip): TripView {
+function resumeView(trip: Trip): TripView {
   if (trip.step <= 6) return "wizard";
   if (trip.step === 7) return "must-visit";
   if (trip.step === 8) return "swipe";

@@ -1,7 +1,15 @@
-import { useMemo, useState } from "react";
+import { FilmingBoard } from "@/components/app/FilmingBoard";
+import { PopupBoard } from "@/components/app/PopupBoard";
+import { nearNYC } from "@/services/place-search";
+import { toast } from "sonner";
+import { AddByAddress } from "@/components/app/AddByAddress";
+import { VenueStatus } from "@/components/app/VenueResults";
+import { useVenues } from "@/lib/use-venues";
+import { asPlace, normalizeName, matchesPlace } from "@/services/place-search";
+import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Gem, Heart, Loader2, Plus, Search, Sparkles, Star, X } from "lucide-react";
+import { Gem, Heart, Loader2, Plus, Search, Star, X } from "lucide-react";
 import { PlaceRow, PriorityStar } from "@/components/app/cards";
 import {
   Chip,
@@ -33,6 +41,7 @@ const FILTERS: { k: string; label: string; match: (p: Place) => boolean }[] = [
     label: "Landmarks",
     match: (p) => p.category === "Landmark" || p.category === "Neighborhood",
   },
+  { k: "stores", label: "Stores", match: (p) => p.category === "Shopping" },
   { k: "food", label: "Food & drink", match: (p) => p.category === "Food" },
   { k: "culture", label: "Museums", match: (p) => p.category === "Museum" },
   {
@@ -57,12 +66,8 @@ function MustVisit() {
   const [filter, setFilter] = useState("all");
   const trip = getTrip(id);
   const city = getCity(trip?.cityId);
-  const {
-    places: all,
-    loading,
-    enriching,
-    ai,
-  } = useCityPlaces(trip?.cityId, trip, { enrich: true });
+  const { places: all, loading } = useCityPlaces(trip?.cityId, trip, { enrich: true });
+  const venues = useVenues(city ? q : "", city);
   const query = useDebounced(q.trim(), 450);
   const remote = useQuery({
     queryKey: ["place-search", city?.id, query],
@@ -72,26 +77,20 @@ function MustVisit() {
   });
   const selectedIds = new Set(trip?.places.map((p) => p.placeId) ?? []);
   const f = FILTERS.find((x) => x.k === filter)!;
-  const lower = q.trim().toLowerCase();
-  const results = useMemo(() => {
-    const local = all.filter(
-      (p) =>
-        !selectedIds.has(p.id) &&
-        f.match(p) &&
-        (!lower ||
-          `${p.name} ${p.category} ${p.description} ${p.tags.join(" ")}`
-            .toLowerCase()
-            .includes(lower)),
-    );
-    const names = new Set(local.map((p) => p.name.toLowerCase()));
-    const extra = (remote.data ?? []).filter(
-      (p) =>
-        !selectedIds.has(p.id) &&
-        !names.has(p.name.toLowerCase()) &&
-        !all.some((a) => a.id === p.id),
-    );
-    return [...local, ...extra];
-  }, [all, remote.data, lower, filter, trip?.places]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lower = normalizeName(q);
+  const inDates = (p: Place) =>
+    !p.eventDate || (!!trip && p.eventDate >= trip.startDate && p.eventDate <= trip.endDate);
+  const local = all.filter((p) => inDates(p) && matchesPlace(p, q));
+  const listed = city ? venues.hits.map((v) => asPlace(v, city.id)) : [];
+  const wiki = query === q.trim() ? (remote.data ?? []) : [];
+  const unique = new Map(
+    [...local, ...listed, ...wiki]
+      .filter((p) => !selectedIds.has(p.id) && f.match(p))
+      .map((p) => [p.id, p]),
+  );
+  const results = [...unique.values()].sort(
+    (a, b) => Number(normalizeName(b.name) === lower) - Number(normalizeName(a.name) === lower),
+  );
 
   if (!trip)
     return (
@@ -101,9 +100,12 @@ function MustVisit() {
     );
   const bucketHere = state.bucket
     .map((b) => getPlace(b.refId))
-    .filter((p): p is Place => !!p && p.cityId === trip.cityId && !selectedIds.has(p.id));
+    .filter(
+      (p): p is Place => !!p && inDates(p) && p.cityId === trip.cityId && !selectedIds.has(p.id),
+    );
   const add = (p: Place, source: "must" | "bucket") => {
     savePlaces([p]);
+    setQ("");
     updateTrip(id, (t) => ({
       ...t,
       places: [...t.places, { placeId: p.id, source, priority: false }],
@@ -130,6 +132,22 @@ function MustVisit() {
       />
       <Steps current={1} total={3} labels={["Must-visit places", "Discover more", "Review"]} />
 
+      {city && nearNYC(city) && (
+        <PopupBoard
+          city={city}
+          start={trip.startDate}
+          end={trip.endDate}
+          onAdd={(p) => {
+            if (selectedIds.has(p.id)) {
+              toast.info("Already selected");
+              return;
+            }
+            add(p, "must");
+            toast.success(`Added ${p.name}`);
+          }}
+        />
+      )}
+      {city && <FilmingBoard trip={trip} onAdd={(p) => add(p, "must")} />}
       <section className="mt-6">
         <SectionHeading title={`Selected (${must.length})`} />
         {must.length === 0 ? (
@@ -201,7 +219,11 @@ function MustVisit() {
         <SectionHeading
           title={q ? "Search results" : `Explore ${city?.name ?? "this city"}`}
           subtitle={
-            loading ? "gathering sights, eats & hidden gems…" : `${all.length} places to pick from`
+            q
+              ? `Near ${city?.name ?? "your destination"}`
+              : loading
+                ? "gathering sights, eats & hidden gems…"
+                : `${all.length} places to pick from`
           }
         />
         <div className="relative mb-3">
@@ -209,7 +231,7 @@ function MustVisit() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search attractions, restaurants, landmarks, activities…"
+            placeholder="Search stores, restaurants and attractions…"
             aria-label="Search places"
             className={`${inputCls} pl-12`}
           />
@@ -224,22 +246,22 @@ function MustVisit() {
             </Chip>
           ))}
         </div>
-        {ai && (
-          <p className="mb-3 flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
-            {enriching ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-            )}
-            {enriching
-              ? "AI is fine-tuning prices, hours and restaurant picks"
-              : "Prices, hours and restaurant picks tuned by AI"}{" "}
-            for your interests
-            {trip.dietary.filter((d) => d !== "No restrictions").length
-              ? ` & ${trip.dietary.join(", ").toLowerCase()} diet`
-              : ""}
-            .
-          </p>
+        <VenueStatus search={venues} />
+        {city && (
+          <AddByAddress
+            key={q}
+            query={q}
+            city={city}
+            action="Add to must-visits"
+            onChoose={(v) => {
+              if (selectedIds.has(v.id)) {
+                toast.info("Already on your must-visit list");
+                return;
+              }
+              add(asPlace(v, city.id), "must");
+              toast.success(`Added ${v.name} to your must-visits`);
+            }}
+          />
         )}
         <div className="space-y-3">
           {loading &&
@@ -268,21 +290,22 @@ function MustVisit() {
               right={<AddBtn onClick={() => add(p, "must")} name={p.name} />}
             />
           ))}
-          {!loading && !remote.isFetching && !results.length && (
-            <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
-              Nothing matches yet. Try another word (e.g. “ramen”, “rooftop”, “castle”).
-            </p>
-          )}
+          {!loading &&
+            !venues.loading &&
+            !venues.failed &&
+            !remote.isFetching &&
+            !results.length && (
+              <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
+                Nothing matches yet. Try another word (e.g. “ramen”, “rooftop”, “castle”).
+              </p>
+            )}
         </div>
       </section>
 
-      <div className="fixed inset-x-0 bottom-[68px] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
+      <div className="fixed inset-x-0 bottom-[calc(74px+env(safe-area-inset-bottom))] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
         <div className="mx-auto flex max-w-3xl gap-3">
-          <button onClick={go} className={pillButton({ variant: "ghost", size: "lg" })}>
-            Skip for Now
-          </button>
           <button onClick={go} className={pillButton({ size: "lg", className: "flex-1" })}>
-            Continue to Recommendations
+            {must.length ? "Continue to recommendations" : "Skip to recommendations"}
           </button>
         </div>
       </div>

@@ -221,9 +221,49 @@ export const aiEnrichFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => aiCall((ai) => ai.enrichPlaces(data)));
 
 export const aiFilmingFn = createServerFn({ method: "POST" })
-  .validator((d: { title: string }) => d)
-  .handler(async ({ data }) => aiCall((ai) => ai.filmingLocations(data.title.slice(0, 120))));
+  .validator((d: { title: string; city?: string }) => d)
+  .handler(async ({ data }) =>
+    aiCall((ai) => ai.filmingLocations(data.title.slice(0, 120), data.city?.slice(0, 120))),
+  );
 
 export const aiDestinationsFn = createServerFn({ method: "POST" })
   .validator((d: Parameters<typeof import("./ai").suggestDestinations>[0]) => d)
   .handler(async ({ data }) => aiCall((ai) => ai.suggestDestinations(data)));
+
+// Only the latest wait per event is shared. No reporter details are returned.
+type Waits = Record<string, import("@/services/popups").WaitReport>;
+export const getPopupWaitsFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { requireUser } = await import("./auth");
+  await requireUser();
+  const db = await import("./db");
+  const current = await db.get<Waits>("popup-waits", "nyc");
+  return Object.fromEntries(
+    Object.entries(current ?? {}).filter(([, r]) => Date.now() - r.at < 3600000),
+  );
+});
+
+export const reportPopupWaitFn = createServerFn({ method: "POST" })
+  .validator((data: { id: string; minutes: number }) => {
+    if (
+      typeof data?.id !== "string" ||
+      !/^[a-z0-9-]{1,72}$/.test(data.id) ||
+      !Number.isInteger(data.minutes) ||
+      data.minutes < 0 ||
+      data.minutes > 360
+    )
+      throw new Error("Invalid wait report");
+    return data;
+  })
+  .handler(async ({ data }) => {
+    const { requireUser } = await import("./auth");
+    await requireUser();
+    const db = await import("./db");
+    return db.update<Waits>("popup-waits", "nyc", (old) => {
+      const now = Date.now();
+      const recent = Object.entries(old ?? {})
+        .filter(([, r]) => now - r.at < 3600000)
+        .sort((a, b) => b[1].at - a[1].at)
+        .slice(0, 499);
+      return { ...Object.fromEntries(recent), [data.id]: { minutes: data.minutes, at: now } };
+    });
+  });
