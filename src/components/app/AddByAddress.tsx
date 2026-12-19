@@ -37,23 +37,27 @@ export function AddByAddress({
   const isAddress = !initialAddress && /^\d+[-–—\w]*\s+/.test(query);
   const [name, setName] = useState(isAddress ? "" : query);
   const [category, setCategory] = useState<Category>(
-    categories.find((c) => c === initialCategory) ?? "Shopping",
+    categories.find((c) => c === initialCategory) ??
+      (/\b(shop|store|boutique)\b/i.test(query) ? "Shopping" : "Landmark"),
   );
   const [address, setAddress] = useState(initialAddress ?? (isAddress ? query : ""));
   const [manual, setManual] = useState(false);
+  const searchText = address.trim() || name.trim();
   const label = name.trim() || address.trim();
-  const choose = (hit: Pick<Venue, "city" | "countryCode" | "lat" | "lng">) => {
-    if (!address.trim()) return;
+  const choose = (
+    hit: Pick<Venue, "city" | "countryCode" | "lat" | "lng"> & { address?: string; name?: string },
+  ) => {
+    if (!searchText) return;
     onChoose({
       ...hit,
-      address: address.trim(),
-      name: label,
+      address: address.trim() || hit.address || label,
+      name: !address.trim() && hit.name ? hit.name : label,
       category,
       kind: category,
       id:
         "address-" +
         encodeURIComponent(
-          [normalizeName(hit.city), normalizeName(address), normalizeName(label)].join("|"),
+          [normalizeName(hit.city), normalizeName(searchText), normalizeName(label)].join("|"),
         ),
     });
   };
@@ -75,18 +79,24 @@ export function AddByAddress({
         className="mt-3 space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!address.trim()) return;
+          if (!searchText) return;
           setManual(false);
-          if (address.trim() === submitted) void matches.refetch();
-          else setSubmitted(address.trim());
+          if (searchText === submitted) void matches.refetch();
+          else setSubmitted(searchText);
         }}
       >
-        <Field label="Place name" hint="Optional. Leave blank to use the address as the name.">
+        <Field
+          label="Place name"
+          hint="Enter a place like Roosevelt Island, or leave this blank to use the street address."
+        >
           <input
             className={inputCls}
             maxLength={120}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (!address.trim()) setSubmitted("");
+            }}
           />
         </Field>
         <Field label="Category">
@@ -102,10 +112,9 @@ export function AddByAddress({
         </Field>
         <Field label={city ? `Street address near ${city.name}` : "Street address and city"}>
           <input
-            required
             className={inputCls}
             value={address}
-            placeholder="Street number, street, city and postal code"
+            placeholder="Optional when searching by place name"
             maxLength={200}
             onChange={(e) => {
               setAddress(e.target.value);
@@ -115,9 +124,9 @@ export function AddByAddress({
         </Field>
         <button
           className={pillButton({ size: "sm" })}
-          disabled={matches.isFetching || busy || !address.trim()}
+          disabled={matches.isFetching || busy || !searchText}
         >
-          {matches.isFetching ? "Searching…" : "Find address"}
+          {matches.isFetching ? "Searching…" : address.trim() ? "Find address" : "Find place"}
         </button>
         <button
           type="button"
@@ -129,17 +138,14 @@ export function AddByAddress({
         </button>
       </form>
       {manual && (
-        <AddressPin
-          city={city}
-          action={action}
-          disabled={busy || !address.trim()}
-          onChoose={choose}
-        />
+        <AddressPin city={city} action={action} disabled={busy || !searchText} onChoose={choose} />
       )}
       {!manual && submitted && !matches.isFetching && (
         <div aria-live="polite" className="mt-3 space-y-2">
           {matches.isError ? (
-            <p>Address search is unavailable. Try again or drop a pin.</p>
+            <p>We couldn’t reach the map services. Try again or drop a pin.</p>
+          ) : !matches.data?.length && !/^\d/.test(submitted) ? (
+            <p>No matching place found. Try adding the city or drop a pin.</p>
           ) : !matches.data?.length ? (
             <p>
               No matching street number found. Check the street, city and postal code, or drop a
@@ -148,7 +154,7 @@ export function AddByAddress({
           ) : (
             <>
               <p>
-                Choose a map point for directions. Your address will stay as entered.{" "}
+                Choose the right location for directions.{" "}
                 <a
                   className="underline"
                   href="https://www.openstreetmap.org/copyright"
@@ -156,11 +162,25 @@ export function AddByAddress({
                   rel="noreferrer"
                 >
                   © OpenStreetMap contributors
+                </a>{" "}
+                ·{" "}
+                <a
+                  className="underline"
+                  href="https://geosearch.planninglabs.nyc/attribution"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  NYC GeoSearch
                 </a>
               </p>
               {matches.data.map((hit) => (
                 <div key={hit.id} className="rounded-xl bg-card p-3">
-                  <p className="mb-2">{hit.address}</p>
+                  <p className="mb-2">
+                    {"name" in hit && !hit.address.startsWith(String(hit.name))
+                      ? String(hit.name) + " · "
+                      : ""}
+                    {hit.address}
+                  </p>
                   <a
                     className="mr-3 inline-block py-2 font-bold text-primary underline"
                     href={`https://www.openstreetmap.org/?mlat=${hit.lat}&mlon=${hit.lng}#map=19/${hit.lat}/${hit.lng}`}

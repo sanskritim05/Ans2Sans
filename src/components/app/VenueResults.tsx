@@ -43,7 +43,15 @@ export function VenueStatus({ search }: { search: ReturnType<typeof useVenues> }
             target="_blank"
             rel="noreferrer"
           >
-            © OpenStreetMap contributors
+            © OpenStreetMap contributors,
+          </a>{" "}
+          <a
+            className="underline"
+            href="https://geosearch.planninglabs.nyc/attribution"
+            target="_blank"
+            rel="noreferrer"
+          >
+            NYC GeoSearch
           </a>{" "}
           and{" "}
           <a

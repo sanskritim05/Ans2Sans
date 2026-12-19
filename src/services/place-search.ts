@@ -260,7 +260,79 @@ export async function searchMap(query: string, signal: AbortSignal, city?: City)
   return hits;
 }
 
+type NYCFeature = {
+  properties: {
+    gid: string;
+    name: string;
+    borough?: string;
+    postalcode?: string;
+    housenumber?: string;
+  };
+  geometry: { coordinates: [number, number] };
+};
+
+// NYC's address directory also indexes public places without a street number.
+export async function searchNYCGeo(query: string, signal: AbortSignal): Promise<Venue[]> {
+  const params = new URLSearchParams({ text: placeQuery(query), size: "8" });
+  const { features } = await lookup<{ features: NYCFeature[] }>(
+    `https://geosearch.planninglabs.nyc/v2/search?${params}`,
+    signal,
+  );
+  const words = searchTerms(query);
+  const numbers = query.match(/^(\d+)(?:\s*[-–—]\s*(\d+))?\b/);
+  return (features ?? []).flatMap(({ properties: p, geometry }) => {
+    if (!p.gid || !p.name) return [];
+    const [lng, lat] = geometry.coordinates;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+    if (numbers && ![numbers[1], numbers[2], numbers[0]].includes(p.housenumber ?? "")) return [];
+    const name = titleCase(p.name);
+    const line = address(name, p.borough, "New York", p.postalcode);
+    if (!numbers && (p.housenumber || !words.every((w) => normalizeName(line).includes(w))))
+      return [];
+    return [
+      {
+        id: "nyc-geo-" + p.gid,
+        name,
+        city: "New York",
+        countryCode: "US",
+        address: line,
+        lat,
+        lng,
+        category: "Landmark",
+        kind: p.housenumber ? "street address" : "public place",
+      },
+    ];
+  });
+}
+
 export async function findAddresses(query: string, signal: AbortSignal, city?: City) {
+  const useNYC = city
+    ? nearNYC(city)
+    : /\b(nyc|new york|ny|manhattan|brooklyn|queens|bronx|staten island)\b/i.test(query);
+  const numbered = /^\d+[-–—\w]*\s+/.test(query);
+  const mapSearch = async () => {
+    if (numbered) return findStreetAddresses(query, signal, city);
+    const hits = mapVenues(await photon(placeQuery(query), signal, city), city);
+    return rankVenues(query, hits, city).slice(0, 5);
+  };
+  if (!city && !numbered && !useNYC) {
+    const sources = await Promise.allSettled([mapSearch(), searchNYCGeo(query, signal)]);
+    if (sources.every((s) => s.status === "rejected")) throw new Error("Map services unavailable");
+    return rankVenues(
+      query,
+      sources.flatMap((s) => (s.status === "fulfilled" ? s.value : [])) as Venue[],
+    ).slice(0, 5);
+  }
+  if (!useNYC) return mapSearch();
+  const local = await searchNYCGeo(query, signal).then(
+    (hits) => rankVenues(query, hits, city),
+    () => null,
+  );
+  if (local?.length) return local.slice(0, 5);
+  return mapSearch();
+}
+
+async function findStreetAddresses(query: string, signal: AbortSignal, city?: City) {
   const features = await photon(query, signal, city);
   const unique = new Map<string, Omit<Venue, "name" | "kind" | "category">>();
   for (const {
@@ -294,9 +366,7 @@ export async function findAddresses(query: string, signal: AbortSignal, city?: C
   };
   const hits = [...unique.values()];
   const matching = hits.filter((h) => rank(h.address) > 0);
-  return (matching.length ? matching : hits)
-    .sort((a, b) => rank(b.address) - rank(a.address))
-    .slice(0, 5);
+  return (numbers ? matching : hits).sort((a, b) => rank(b.address) - rank(a.address)).slice(0, 5);
 }
 
 export function rankVenues(query: string, hits: Venue[], city?: City) {
