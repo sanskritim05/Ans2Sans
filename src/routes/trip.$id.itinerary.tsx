@@ -781,7 +781,7 @@ function Itinerary() {
           <input
             aria-label="Search places to add"
             className={inputCls}
-            placeholder="Search stores, cafés and attractions…"
+            placeholder="Search landmarks, streets, shops or cafés…"
             value={placeQuery}
             onChange={(e) => setPlaceQuery(e.target.value)}
           />

@@ -9,7 +9,23 @@ import { pillButton } from "./ui";
 export function VenueStatus({ search }: { search: ReturnType<typeof useVenues> }) {
   return (
     <div className="my-2 text-xs text-muted-foreground">
-      {search.loading && <p role="status">Searching local businesses and landmarks…</p>}
+      {search.toggleScope && (
+        <div className="flex flex-wrap items-center gap-x-3">
+          <span>
+            {search.worldwide
+              ? "Worldwide results · Check travel distance before adding."
+              : "Within 30 km of your trip city"}
+          </span>
+          <button
+            type="button"
+            className="py-2 font-bold text-primary-strong underline"
+            onClick={search.toggleScope}
+          >
+            {search.worldwide ? "Search nearby" : "Search worldwide"}
+          </button>
+        </div>
+      )}
+      {search.loading && <p role="status">Searching places…</p>}
       {search.failed && !search.loading && (
         <p role="alert">
           Some place listings are unavailable.{" "}

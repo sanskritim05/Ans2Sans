@@ -1,11 +1,10 @@
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { PopupBoard } from "@/components/app/PopupBoard";
-import { nearNYC } from "@/services/place-search";
 import { toast } from "sonner";
 import { AddByAddress } from "@/components/app/AddByAddress";
 import { VenueStatus } from "@/components/app/VenueResults";
 import { useVenues } from "@/lib/use-venues";
-import { asPlace, normalizeName, matchesPlace } from "@/services/place-search";
+import { asPlace, normalizeName, matchesPlace, nearNYC, placeQuery } from "@/services/place-search";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -73,11 +72,11 @@ function MustVisit() {
     queryKey: ["place-search", city?.id, query],
     enabled: !!city && query.length >= 3,
     staleTime: 5 * 60_000,
-    queryFn: ({ signal }) => searchCityPlaces(city!, query, signal),
+    queryFn: ({ signal }) => searchCityPlaces(city!, placeQuery(query), signal),
   });
   const selectedIds = new Set(trip?.places.map((p) => p.placeId) ?? []);
   const f = FILTERS.find((x) => x.k === filter)!;
-  const lower = normalizeName(q);
+  const lower = normalizeName(placeQuery(q));
   const inDates = (p: Place) =>
     !p.eventDate || (!!trip && p.eventDate >= trip.startDate && p.eventDate <= trip.endDate);
   const local = all.filter((p) => inDates(p) && matchesPlace(p, q));
@@ -231,7 +230,7 @@ function MustVisit() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search stores, restaurants and attractions…"
+            placeholder="Search landmarks, neighborhoods, shops or cafés…"
             aria-label="Search places"
             className={`${inputCls} pl-12`}
           />

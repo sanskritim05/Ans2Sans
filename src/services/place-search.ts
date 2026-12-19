@@ -26,6 +26,24 @@ export const normalizeName = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+// Accept common spellings without changing how names are displayed.
+export function placeQuery(query: string) {
+  return query.replace(/\btimes?\s*(?:squares?|sq)\b/gi, "Times Square");
+}
+
+// OpenStreetMap way 702540318. Keep the square available when the map service is down.
+const timesSquare: Venue = {
+  id: "osm-W-702540318",
+  name: "Times Square",
+  city: "New York",
+  countryCode: "US",
+  address: "Broadway & Seventh Avenue, Midtown Manhattan, New York, NY",
+  lat: 40.75726,
+  lng: -73.98601,
+  category: "Landmark",
+  kind: "public square",
+};
+
 const nyc = { lat: 40.71427, lng: -74.00597 };
 const titleCase = (s: string) =>
   s
@@ -125,6 +143,8 @@ function category(key: string, value: string): Category {
     )
   )
     return "Food";
+  if (["neighbourhood", "neighborhood", "suburb", "quarter", "district", "borough"].includes(value))
+    return "Neighborhood";
   if (key === "shop") return "Shopping";
   if (["museum", "gallery"].includes(value)) return "Museum";
   if (["park", "garden", "nature_reserve"].includes(value)) return "Nature";
@@ -173,19 +193,29 @@ function mapVenues(features: Feature[], city?: City): Venue[] {
         coordinates: [lng, lat],
       },
     }) => {
-      const town = p.city || city?.name || p.locality || p.district || p.county;
-      if (!p.name || !town || ["place", "boundary", "highway"].includes(p.osm_key)) return [];
+      // Unnamed buildings belong in the separate address picker.
+      const name = p.name?.trim();
+      const town =
+        p.city ||
+        city?.name ||
+        p.locality ||
+        p.district ||
+        (p.osm_key === "place" ? name : p.county);
+      if (!name || !town || !Number.isFinite(lat) || !Number.isFinite(lng)) return [];
       return [
         {
           id: `osm-${p.osm_type}-${p.osm_id}`,
-          name: p.name,
+          name,
           city: town,
           countryCode: p.countrycode ?? "",
           address: streetAddress(p),
           lat,
           lng,
           category: category(p.osm_key, p.osm_value),
-          kind: p.osm_value.replaceAll("_", " "),
+          kind:
+            p.osm_key === "highway" && p.street === name
+              ? "street"
+              : (p.osm_value || p.osm_key || "place").replaceAll("_", " "),
         },
       ];
     },
@@ -194,7 +224,7 @@ function mapVenues(features: Feature[], city?: City): Venue[] {
 
 // Compare the name and address separately so branches of a chain stay distinguishable.
 function searchTerms(query: string) {
-  return normalizeName(query)
+  return normalizeName(placeQuery(query))
     .replace(/\b(nyc|ny|new york city)\b/g, "new york")
     .split(" ")
     .filter((word) => word && !["in", "near", "at"].includes(word));
@@ -208,7 +238,7 @@ export function matchesPlace(p: Place, query: string) {
 }
 
 export async function searchMap(query: string, signal: AbortSignal, city?: City): Promise<Venue[]> {
-  const cleaned = query
+  const cleaned = placeQuery(query)
     .replace(/\s+(in|near|at)\s+/gi, " ")
     .replace(/\bnyc\b/gi, "New York")
     .trim();
@@ -270,14 +300,23 @@ export async function findAddresses(query: string, signal: AbortSignal, city?: C
 }
 
 export function rankVenues(query: string, hits: Venue[], city?: City) {
+  const canonical = normalizeName(placeQuery(query));
   const words = searchTerms(query);
+  if (
+    /^(?:(?:nyc|new york|new york city) )?times square(?: (?:in |at )?(?:new york city|new york|nyc|ny|manhattan|midtown|usa|us))*$/.test(
+      canonical,
+    )
+  ) {
+    hits = [...hits, timesSquare];
+  }
   const score = (v: Venue) => {
     const name = normalizeName(v.name);
-    const location = normalizeName(v.address);
+    const location = normalizeName(v.address + " " + v.city);
     const matched = words.filter((w) => name.includes(w) || location.includes(w)).length;
     return (
       matched * 10 +
-      (name === normalizeName(query) ? 8 : 0) +
+      (name === canonical ? 8 : 0) +
+      (v.kind === "square" || v.kind === "public square" ? 2 : 0) +
       (words[0] && name.startsWith(words[0]) ? 5 : 0)
     );
   };
