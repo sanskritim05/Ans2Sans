@@ -27,3 +27,6 @@ dist-ssr
 # App data (accounts, trips, group trips) and secrets
 .data
 .env
+
+# Vercel local builds and settings
+.vercel/
