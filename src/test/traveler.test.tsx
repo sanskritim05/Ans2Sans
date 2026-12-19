@@ -975,3 +975,113 @@ it("previews six hidden gems, then filters the full list and keeps filters when 
   fireEvent.click(screen.getByText("Clear filters"));
   expect(screen.getByText("8 of 8 places")).toBeInTheDocument();
 });
+
+it("adds Times Square from a joined plural search even without map results", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.change(await screen.findByLabelText("Search places"), {
+    target: { value: "timesquares" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add Times Square" }));
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.places[saved.trips[0].places[0].placeId]).toMatchObject({
+    name: "Times Square",
+    category: "Landmark",
+    lat: 40.75726,
+    lng: -73.98601,
+  });
+});
+
+it("lets travelers expand a day search beyond the trip radius and add a public square", async () => {
+  seedNYTrip();
+  const square = {
+    properties: {
+      osm_id: 123,
+      osm_type: "W",
+      osm_key: "place",
+      osm_value: "square",
+      name: "Trafalgar Square",
+      city: "London",
+      country: "United Kingdom",
+    },
+    geometry: { coordinates: [-0.128, 51.508] },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("photon.komoot.io") ? { features: url.includes("bbox=") ? [] : [square] } : [],
+    })),
+  );
+  visit("/trip/ny-trip/itinerary");
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  fireEvent.change(screen.getByLabelText("Search places to add"), {
+    target: { value: "Trafalgar Square" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Search worldwide" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add Trafalgar Square" }));
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.places[saved.trips[0].days[0].activities[0].placeId]).toMatchObject({
+    name: "Trafalgar Square",
+    category: "Landmark",
+    lng: -0.128,
+  });
+});
+
+function mockNYCGeoSearchOnly() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.includes("photon.komoot.io")) throw Error("offline");
+      return {
+        ok: true,
+        json: async () =>
+          url.includes("geosearch.planninglabs.nyc")
+            ? {
+                features: [
+                  {
+                    properties: {
+                      gid: "nycpad:venue:181582",
+                      name: "ROOSEVELT ISLAND",
+                      borough: "Manhattan",
+                      postalcode: "10044",
+                    },
+                    geometry: { coordinates: [-73.94954, 40.76232] },
+                  },
+                ],
+              }
+            : [],
+      };
+    }),
+  );
+}
+
+it("finds Roosevelt Island by name in the address form when the global map service is down", async () => {
+  seedNYTrip();
+  mockNYCGeoSearchOnly();
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.click(await screen.findByText("Add by address"));
+  fireEvent.change(screen.getByLabelText(/Place name/), { target: { value: "roosevelt island" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find place" }));
+  expect(await screen.findByText(/Roosevelt Island, Manhattan/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Add to must-visits" }));
+  const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  expect(saved.places[saved.trips[0].places[0].placeId]).toMatchObject({
+    name: "Roosevelt Island",
+    category: "Landmark",
+    lat: 40.76232,
+    lng: -73.94954,
+  });
+});
+
+it("offers Roosevelt Island directly in NYC place search when Photon fails", async () => {
+  seedNYTrip();
+  mockNYCGeoSearchOnly();
+  visit("/trip/ny-trip/must-visit");
+  fireEvent.change(await screen.findByLabelText("Search places"), {
+    target: { value: "roosevelt island" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add Roosevelt Island" }));
+  expect(screen.getByText("Selected (1)")).toBeInTheDocument();
+});
