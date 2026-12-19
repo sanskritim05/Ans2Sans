@@ -7,6 +7,8 @@ final day, and the day after you get home they turn into a digital scrapbook. Yo
 
 ## Quick start
 
+For a new database, run [setup.sql](supabase/setup.sql) once in the Supabase SQL Editor. Save the returned app password privately. Create .env from .env.example only if missing. Set `DATABASE_URL` to the shared transaction pooler URI using `ans2sans_app.PROJECT_REF` and the app password. Keep the URL on one line.
+
 ```sh
 npm install        # or: bun install
 npm run dev        # http://localhost:3000
@@ -17,7 +19,7 @@ photo and fun fact comes live from open data (Wikipedia, Open-Meteo, OpenStreetM
 
 ### Optional: AI features
 
-Copy `.env.example` to `.env` and set `GROQ_API_KEY` (free at [console.groq.com/keys](https://console.groq.com/keys)).
+In your existing `.env`, set `GROQ_API_KEY` (free at [console.groq.com/keys](https://console.groq.com/keys)).
 With a key, **GPT-OSS 120B on Groq** (`openai/gpt-oss-120b`, override with `GROQ_MODEL`) also:
 
 - tunes prices, opening hours and durations for discovered places, and writes fun facts
@@ -59,9 +61,9 @@ npm run build
 npm start          # node .output/server/index.mjs
 ```
 
-Accounts, trips and group trips are stored as JSON files in `DATA_DIR` (default `./.data`), so the host needs a
-persistent disk. To use a database instead, replace `src/server/db.ts`, which exposes only `get`, `put`, `update` and
-`remove`. Set `NITRO_PRESET` to target other hosts.
+The server stores account and trip documents in Supabase Postgres using the private ans2sans schema. For Vercel, set DATABASE_URL and NITRO_PRESET=vercel in project settings and leave the output directory at its default. Use separate databases for production and previews.
+
+To migrate legacy files, stop the app and back up DATA_DIR. Run `node --env-file=.env import-local.mjs` to review counts. Add `--apply` once to copy records into an empty table. Sessions are skipped.
 
 ## Project layout
 
@@ -71,7 +73,7 @@ src/
   components/app/  app UI (map, timeline, swipe deck, logo, whimsy…)
   lib/             planner logic: itinerary, recommendations, crowds, budget, group merge, store
   services/        open-data clients: places (Wikipedia), weather, geocoding, routing, AI glue
-  server/          server functions, auth, JSON store, AI (Groq, OpenAI-compatible chat completions)
+  server/          server functions, auth, Postgres store, AI (Groq, OpenAI-compatible chat completions)
 
 ```
 
