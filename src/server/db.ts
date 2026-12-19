@@ -1,59 +1,61 @@
-/**
- * Tiny JSON document store on the local filesystem (server only).
- * Documents live under DATA_DIR (default: ./.data). Writes are atomic
- * (write temp file + rename) and serialized per document.
- *
- * Swap this module for a real database when you deploy to a host without a
- * persistent disk. The rest of the server only uses get/put/update/remove.
- */
-import { promises as fs } from "node:fs";
-import path from "node:path";
+/** Server-only PostgreSQL adapter for Ans2Sans. */
+import postgres from "postgres";
+import ca from "../../supabase/prod-ca-2021.crt?raw";
 
-const ROOT = path.resolve(process.env["DATA_DIR"] ?? ".data");
-const locks = new Map<string, Promise<unknown>>();
+let client: ReturnType<typeof postgres> | undefined;
 
-function file(collection: string, id: string) {
-  const safe = id.replace(/[^a-zA-Z0-9_.@-]/g, "_");
-  return path.join(ROOT, collection, `${safe}.json`);
+function database() {
+  const url = process.env["DATABASE_URL"];
+  if (!url) throw new Error("Set DATABASE_URL on the server before using the database.");
+  return (client ??= postgres(url, {
+    prepare: false,
+    max: 2,
+    ssl: { ca, rejectUnauthorized: true },
+    connect_timeout: 10,
+    idle_timeout: 20,
+  }));
 }
 
 export async function get<T>(collection: string, id: string): Promise<T | null> {
-  try {
-    return JSON.parse(await fs.readFile(file(collection, id), "utf8")) as T;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw e;
-  }
+  const sql = database();
+  const [row] = await sql<{ payload: T }[]>`
+    select payload from ans2sans.documents where collection=${collection} and id=${id}
+  `;
+  return row?.payload ?? null;
 }
 
-async function write(collection: string, id: string, data: unknown) {
-  const f = file(collection, id);
-  await fs.mkdir(path.dirname(f), { recursive: true });
-  const tmp = `${f}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(data));
-  await fs.rename(tmp, f);
+// Serialize writers across server instances, even before a document exists.
+async function locked<T>(
+  collection: string,
+  id: string,
+  fn: (tx: postgres.TransactionSql) => Promise<T>,
+): Promise<T> {
+  const sql = database();
+  const key = JSON.stringify([collection, id]);
+  const result = await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    return { value: await fn(tx) };
+  });
+  return result.value;
 }
 
-/** Read-modify-write a document under a per-document lock. */
-export function update<T>(
+export async function update<T>(
   collection: string,
   id: string,
   fn: (current: T | null) => T | Promise<T>,
 ): Promise<T> {
-  const k = `${collection}/${id}`;
-  const prev = locks.get(k) ?? Promise.resolve();
-  const next = prev
-    .catch(() => undefined)
-    .then(async () => {
-      const out = await fn(await get<T>(collection, id));
-      await write(collection, id, out);
-      return out;
-    });
-  locks.set(k, next);
-  void next.finally(() => {
-    if (locks.get(k) === next) locks.delete(k);
+  return locked(collection, id, async (tx) => {
+    const [row] = await tx<{ payload: T }[]>`
+      select payload from ans2sans.documents where collection=${collection} and id=${id}
+    `;
+    const out = await fn(row?.payload ?? null);
+    await tx`
+      insert into ans2sans.documents (collection, id, payload)
+      values (${collection}, ${id}, ${JSON.stringify(out)}::text::jsonb)
+      on conflict (collection, id) do update set payload=excluded.payload
+    `;
+    return out;
   });
-  return next;
 }
 
 export function put<T>(collection: string, id: string, data: T) {
@@ -61,5 +63,7 @@ export function put<T>(collection: string, id: string, data: T) {
 }
 
 export async function remove(collection: string, id: string) {
-  await fs.rm(file(collection, id), { force: true });
+  await locked(collection, id, async (tx) => {
+    await tx`delete from ans2sans.documents where collection=${collection} and id=${id}`;
+  });
 }
