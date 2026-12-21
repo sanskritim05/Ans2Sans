@@ -17,7 +17,6 @@ import {
   CloudRain,
   PencilLine,
   Plus,
-  RefreshCw,
   Trash2,
   Umbrella,
   Users,
@@ -43,7 +42,7 @@ import { getCity, getPlace } from "@/data/registry";
 import { estimateBudget, total } from "@/lib/budget";
 import { addDays, formatRange, fmtTime, fmtDuration, weekday, formatShort } from "@/lib/dates";
 import { useCityPlaces, useTripWeather } from "@/lib/hooks";
-import { daySpan, generateItinerary, isIndoor, layoutDay, replanDay } from "@/lib/itinerary";
+import { daySpan, isIndoor, layoutDay, replanDay } from "@/lib/itinerary";
 import { removeDay } from "@/lib/remove-day";
 import { useApp } from "@/lib/store";
 import type { Activity, Place } from "@/lib/types";
@@ -205,44 +204,6 @@ function Itinerary() {
           { placeId: a.placeId!, reason: "You removed this from the plan." },
         ],
       }));
-  };
-  const regenerate = () => {
-    if (!day) return;
-    const ids = day.activities
-      .filter((a) => a.placeId && a.status === "pending")
-      .map((a) => a.placeId!);
-    const res = generateItinerary({
-      startDate: day.date,
-      endDate: day.date,
-      selected: ids.map((placeId) => ({
-        placeId,
-        source: "swipe",
-        priority: priorityIds.has(placeId),
-      })),
-      lookup: getPlace,
-      pace: trip.pace,
-      mode: trip.transport,
-      startHour,
-      crowds: true,
-      ...(Object.keys(weather).length ? { weather } : {}),
-    });
-    const fresh = res.days[0]?.activities ?? [];
-    updateTrip(id, (t) => ({
-      ...t,
-      days: t.days.map((d, i) =>
-        i === dayIdx
-          ? {
-              ...d,
-              activities: relayout([
-                ...d.activities.filter((a) => a.status !== "pending"),
-                ...fresh.map((a) => ({ ...a, id: `${a.id}-r${Date.now() % 1000}` })),
-              ]),
-            }
-          : d,
-      ),
-      unscheduled: [...t.unscheduled, ...res.unscheduled],
-    }));
-    toast.success(`Day ${dayIdx + 1} re-planned around opening hours, crowds & weather`);
   };
   /** Rainy day: trade outdoor stops with indoor ones from a drier day, or swap in nearby indoor places. */
   const rainProof = () => {
@@ -510,13 +471,6 @@ function Itinerary() {
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add
-                  </button>
-                  <button
-                    onClick={regenerate}
-                    className={pillButton({ variant: "outline", size: "xs" })}
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Re-plan day
                   </button>
                   {trip.days.length > 1 && (
                     <button
