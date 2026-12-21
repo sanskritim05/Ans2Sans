@@ -1503,3 +1503,50 @@ it("checks in at the chosen stop with a photo and includes it in the Memories sc
     compress.mockRestore();
   }
 });
+
+it("decorates one scrapbook page and keeps personal uploads separate from visits", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.status = "planned";
+  trip.startDate = "2020-06-12";
+  trip.endDate = "2020-06-13";
+  state.user = { id: "traveler", name: "Test" };
+  filmApi.session.mockResolvedValueOnce({ user: state.user, ai: false });
+  filmApi.upload.mockResolvedValueOnce("/api/photos/ticket");
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  const services = await import("@/services");
+  const compress = vi
+    .spyOn(services, "compressImage")
+    .mockResolvedValue("data:image/png;base64,test");
+  try {
+    visit("/trip/ny-trip/scrapbook");
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(await screen.findByRole("button", { name: "Customize" }));
+    click("Blue skies");
+    click("Add Hibiscus");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Hibiscus" }), {
+      key: "ArrowRight",
+    });
+    fireEvent.change(screen.getByLabelText("Rotate"), { target: { value: "35" } });
+    click("Mixtape");
+    const cover = () => read().trips[0].scrapbook.designs.cover;
+    expect(cover().frame).toBe("film");
+    expect(cover().pieces.at(-1)).toMatchObject({ x: 51, angle: 35 });
+    const file = new File(["test"], "ticket.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Upload decoration"), { target: { files: [file] } });
+    await screen.findByRole("button", { name: "Select ticket.png" });
+    expect(compress).toHaveBeenCalledWith(file, 600, "image/png");
+    expect(cover().pieces.at(-1).src).toBe("/api/photos/ticket");
+    expect(read().trips[0].photos).toEqual(trip.photos);
+    click("Next page");
+    expect(screen.queryByRole("button", { name: "Select ticket.png" })).toBeNull();
+    click("Previous page");
+    click("Select ticket.png");
+    click("Remove element");
+    expect(cover().pieces).toHaveLength(4);
+  } finally {
+    compress.mockRestore();
+  }
+});

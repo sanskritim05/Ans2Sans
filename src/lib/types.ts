@@ -159,7 +159,23 @@ export type Expense = {
 
 export type ScrapbookTheme = "blush" | "sea" | "sand";
 export type PageLayout = "grid" | "collage" | "hero" | "strip";
+export type BookPiece = {
+  id: string;
+  name: string;
+  src?: string;
+  letter?: string;
+  ink?: "blue" | "wine";
+  x: number;
+  y: number;
+  size: number;
+  angle: number;
+};
+export type BookDesign = {
+  frame: "plain" | "gingham" | "blue" | "film";
+  pieces: BookPiece[];
+};
 export type Scrapbook = {
+  designs?: Record<string, BookDesign>;
   theme: ScrapbookTheme;
   coverPhotoId: string | null;
   order: string[]; // photo ids in custom order

@@ -291,3 +291,30 @@
     radial-gradient(ellipse 58% 85% at 100% -15%, theme(colors.sage), transparent 85%),
     linear-gradient(135deg, theme(colors.sand), theme(colors.background) 55%, theme(colors.mint));
 }
+
+/* Scrapbook photo mats */
+.print-page[data-frame] .polaroid {
+  padding: clamp(5px, 1.5vw, 12px);
+  print-color-adjust: exact;
+}
+.print-page:is([data-frame="gingham"], [data-frame="blue"]) .polaroid {
+  --check: rgb(141 39 53 / 44%);
+  background-color: #fff7e9;
+  background-image:
+    linear-gradient(90deg, var(--check) 50%, transparent 50%),
+    linear-gradient(var(--check) 50%, transparent 50%);
+  background-size: 12px 12px;
+}
+.print-page[data-frame="blue"] .polaroid {
+  --check: rgb(80 136 192 / 38%);
+}
+.print-page[data-frame="film"] .polaroid {
+  background: #26221e;
+  border-inline: 5px dashed #fff8ed;
+}
+.print-page[data-frame] .polaroid figcaption {
+  background: #fffbf3;
+  color: #392d29;
+  overflow-wrap: anywhere;
+  padding: 3px;
+}

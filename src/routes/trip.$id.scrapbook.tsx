@@ -1,3 +1,6 @@
+import { BookTools, Decorations } from "@/components/app/BookDecor";
+import { template, templateNames } from "@/lib/book-design";
+import type { BookDesign, BookPiece } from "@/lib/types";
 import { hasPhoto } from "@/lib/checkins";
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -77,6 +80,7 @@ function ScrapbookPage() {
   const { getTrip, updateTrip, today } = useApp();
   const trip = getTrip(id);
   const [pageIdx, setPageIdx] = useState(0);
+  const [selected, select] = useState("");
   const [editing, setEditing] = useState(false);
   const released = trip ? isScrapbookReleased(trip, today) : false;
 
@@ -130,6 +134,25 @@ function ScrapbookPage() {
   });
   pages.push({ key: "map", kind: "map" }, { key: "closing", kind: "closing" });
   const page = pages[Math.min(pageIdx, pages.length - 1)]!;
+  const designOf = (pg: PageDef) =>
+    sb.designs?.[pg.key] ??
+    (pg.kind === "map"
+      ? { frame: "plain" as const, pieces: [] }
+      : template(templateNames[pages.indexOf(pg) % templateNames.length]!, pg.kind === "cover"));
+  const editPage = (fn: (d: BookDesign) => BookDesign) =>
+    updateTrip(id, (t) => {
+      const book = t.scrapbook ?? assembleScrapbook(t);
+      const designs = book.designs ?? {};
+      return {
+        ...t,
+        scrapbook: {
+          ...book,
+          designs: { ...designs, [page.key]: fn(designs[page.key] ?? designOf(page)) },
+        },
+      };
+    });
+  const change = (design: BookDesign) => editPage(() => design);
+  const append = (piece: BookPiece) => editPage((d) => ({ ...d, pieces: [...d.pieces, piece] }));
   const visited = trip.days
     .flatMap((d) => d.activities)
     .filter((a) => a.status === "done" && a.placeId && hasPhoto(trip, a))
@@ -160,14 +183,23 @@ function ScrapbookPage() {
     }
   };
 
-  const renderPage = (pg: PageDef) => (
+  const renderPage = (pg: PageDef, interactive = false) => (
     <div
       key={pg.key}
+      data-frame={designOf(pg).frame}
       className={cn(
-        "print-page paper relative aspect-[3/4] w-full overflow-hidden rounded-[1.5rem] p-6 shadow-lift sm:aspect-[4/3]",
+        "print-page paper relative isolate aspect-[3/4] w-full overflow-hidden rounded-[1.5rem] p-6 shadow-lift mx-auto max-w-[38rem]",
         theme.bg,
       )}
     >
+      <Decorations
+        key={pg.key}
+        editing={interactive && editing}
+        design={designOf(pg)}
+        selected={selected}
+        select={select}
+        change={change}
+      />
       <span className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm" aria-hidden />
       {pg.kind === "cover" && (
         <div className="flex h-full flex-col items-center justify-center text-center">
@@ -181,10 +213,11 @@ function ScrapbookPage() {
             </figure>
           )}
           <p className={cn("mt-6 font-script text-2xl", theme.accent)}>a travel journal</p>
-          <h2 className="text-4xl font-semibold leading-tight">{sb.title}</h2>
+          <h2 className="text-3xl font-semibold leading-tight sm:text-4xl">{sb.title}</h2>
           <p className="mt-1 text-sm font-bold">
             {city?.name}, {city?.country} · {formatRange(trip.startDate, trip.endDate)}
           </p>
+          {sb.notes["cover"] && <p className="mt-2 font-script text-xl">{sb.notes["cover"]}</p>}
           <span className="absolute bottom-6 right-6 rotate-12 rounded-md border-2 border-dashed border-sea px-2 py-1 font-display text-xs font-bold text-sea">
             POSTCARD · {city?.country.toUpperCase()}
           </span>
@@ -205,17 +238,6 @@ function ScrapbookPage() {
             by={trip.group ? (p) => p.by : undefined}
           />
           {sb.notes[pg.key] && <p className="mt-2 font-script text-xl">{sb.notes[pg.key]}</p>}
-          {(() => {
-            const Sticker = STICKERS[(pg.day ?? 0) % STICKERS.length]!;
-            return (
-              <span
-                className="absolute bottom-4 right-5 flex h-10 w-10 rotate-12 items-center justify-center rounded-full bg-card/80 text-primary shadow-soft"
-                aria-hidden
-              >
-                <Sticker className="h-5 w-5" />
-              </span>
-            );
-          })()}
         </div>
       )}
       {pg.kind === "map" && (
@@ -277,39 +299,65 @@ function ScrapbookPage() {
           }
         />
       </div>
-      <div className="no-print">{renderPage(page)}</div>
-      <div className="hidden print:block">{pages.map(renderPage)}</div>
-      <div className="no-print mt-4 flex items-center justify-between">
-        <button
-          aria-label="Previous page"
-          disabled={pageIdx === 0}
-          onClick={() => setPageIdx((i) => i - 1)}
-          className={pillButton({ variant: "outline", size: "icon" })}
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <div className="flex gap-1.5">
-          {pages.map((p, i) => (
+      <div className={cn("no-print", editing && "lg:grid lg:grid-cols-2 lg:items-start lg:gap-5")}>
+        <div className={cn("min-w-0", editing && "lg:sticky lg:top-6")}>
+          {renderPage(page, true)}
+
+          <div className="no-print mt-4 flex items-center justify-between">
             <button
-              key={p.key}
-              aria-label={`Page ${i + 1}`}
-              onClick={() => setPageIdx(i)}
-              className={cn(
-                "h-2 rounded-full transition-all",
-                i === pageIdx ? "w-6 bg-primary" : "w-2 bg-border",
-              )}
-            />
-          ))}
+              aria-label="Previous page"
+              disabled={pageIdx === 0}
+              onClick={() => {
+                select("");
+                setPageIdx((i) => i - 1);
+              }}
+              className={pillButton({ variant: "outline", size: "icon" })}
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <div className="flex flex-wrap justify-center gap-1.5 px-2">
+              {pages.map((p, i) => (
+                <button
+                  key={p.key}
+                  aria-label={`Page ${i + 1}`}
+                  onClick={() => {
+                    select("");
+                    setPageIdx(i);
+                  }}
+                  className={cn(
+                    "h-2 rounded-full transition-all",
+                    i === pageIdx ? "w-6 bg-primary" : "w-2 bg-border",
+                  )}
+                />
+              ))}
+            </div>
+            <button
+              aria-label="Next page"
+              disabled={pageIdx >= pages.length - 1}
+              onClick={() => {
+                select("");
+                setPageIdx((i) => i + 1);
+              }}
+              className={pillButton({ variant: "outline", size: "icon" })}
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
         </div>
-        <button
-          aria-label="Next page"
-          disabled={pageIdx >= pages.length - 1}
-          onClick={() => setPageIdx((i) => i + 1)}
-          className={pillButton({ variant: "outline", size: "icon" })}
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
+        {editing && (
+          <BookTools
+            key={page.key}
+            design={designOf(page)}
+            selected={selected}
+            select={select}
+            change={change}
+            append={append}
+            tripId={id}
+            cover={page.kind === "cover"}
+          />
+        )}
       </div>
+      <div className="hidden print:block">{pages.map((pg) => renderPage(pg))}</div>
       <div className="no-print mt-4 flex gap-3">
         <button
           onClick={() => window.print()}
