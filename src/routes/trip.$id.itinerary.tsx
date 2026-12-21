@@ -1,3 +1,4 @@
+import { hasPhoto } from "@/lib/checkins";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { DayMap } from "@/components/app/DayMap";
 import { PopupBoard } from "@/components/app/PopupBoard";
@@ -12,6 +13,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   CalendarHeart,
+  Camera,
   CheckCircle2,
   ChevronRight,
   CloudRain,
@@ -507,6 +509,35 @@ function Itinerary() {
                   priorityIds={priorityIds}
                   editable
                   placeNotes={trip.placeNotes}
+                  {...(trip.status === "planned" && day.date <= today
+                    ? {
+                        photoAction: (a: Activity) =>
+                          hasPhoto(trip, a) ? (
+                            <Link
+                              to="/memories"
+                              className="mr-auto flex items-center gap-1 px-2 py-1 text-xs font-bold text-primary-strong"
+                            >
+                              <CheckCircle2 className="size-4" />
+                              Photo saved
+                            </Link>
+                          ) : (
+                            <Link
+                              to="/trip/$id/checkin"
+                              params={{ id }}
+                              search={{ day: dayIdx, activity: a.id, from: "itinerary" }}
+                              className={pillButton({
+                                size: "xs",
+                                variant: "soft",
+                                className: "mr-auto",
+                              })}
+                              aria-label={`Add photo for ${getPlace(a.placeId)?.name}`}
+                            >
+                              <Camera className="size-4" />
+                              Add photo
+                            </Link>
+                          ),
+                      }
+                    : {})}
                   onEdit={(activity) => {
                     setNote(activity.placeId ? (trip.placeNotes?.[activity.placeId] ?? "") : "");
                     setEditing(activity);

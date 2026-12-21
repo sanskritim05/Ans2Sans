@@ -1,3 +1,4 @@
+import { hasPhoto } from "@/lib/checkins";
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -131,7 +132,7 @@ function ScrapbookPage() {
   const page = pages[Math.min(pageIdx, pages.length - 1)]!;
   const visited = trip.days
     .flatMap((d) => d.activities)
-    .filter((a) => a.status === "done" && a.placeId)
+    .filter((a) => a.status === "done" && a.placeId && hasPhoto(trip, a))
     .map((a, i) => ({ place: getPlace(a.placeId)!, n: i + 1, status: "done" as const }))
     .filter((s) => s.place);
 

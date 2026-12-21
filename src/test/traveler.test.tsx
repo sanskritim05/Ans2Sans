@@ -12,11 +12,15 @@ vi.mock("@/routes/__root", async () => {
   return { Route: createRootRoute() };
 });
 const filmApi = vi.hoisted(() => ({
-  session: vi.fn(async () => ({ user: null, ai: false })),
+  upload: vi.fn(),
+  session: vi.fn(async () => ({ user: null as null | { id: string; name: string }, ai: false })),
   search: vi.fn(),
 }));
 vi.mock("@/server/fns", () => ({
   fetchSession: filmApi.session,
+  uploadPhotoFn: filmApi.upload,
+  loadStateFn: async () => null,
+  saveStateFn: async () => ({ ok: true }),
   getPopupWaitsFn: async () => ({}),
   reportPopupWaitFn: async ({ data }: { data: { id: string; minutes: number } }) => ({
     [data.id]: { minutes: data.minutes, at: Date.now() },
@@ -1416,4 +1420,86 @@ it("shows the selected day’s wind in mph without fetching a second current wea
   expect(screen.getByText(/Wind up to 0 mph/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: /Day 3/ }));
   expect(screen.queryByText(/Wind up to/)).toBeNull();
+});
+
+it("checks in at the chosen stop with a photo and includes it in the Memories scrapbook", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.status = "planned";
+  trip.startDate = "2020-06-12";
+  trip.endDate = "2020-06-13";
+  trip.days = ["first", "last"].map((id, i) => {
+    state.places[id] = {
+      id,
+      cityId: trip.cityId,
+      name: i ? "Sunset Café" : "Museum",
+      category: "Landmark",
+      image: "place.jpg",
+      description: "Test",
+      tags: [],
+      lat: 40.73,
+      lng: -74,
+      open: 8,
+      close: 18,
+      cost: 0,
+    };
+    return {
+      date: i ? trip.endDate : trip.startDate,
+      activities: [
+        {
+          id,
+          kind: "place",
+          placeId: id,
+          start: 600,
+          duration: 60,
+          travelMin: 0,
+          status: i ? "pending" : "skipped",
+        },
+      ],
+    };
+  });
+  state.user = { id: "traveler", name: "Test" };
+  filmApi.session.mockResolvedValueOnce({ user: state.user, ai: false });
+  filmApi.upload
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce("/api/photos/sample");
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  const services = await import("@/services");
+  const compress = vi
+    .spyOn(services, "compressImage")
+    .mockResolvedValue("data:image/jpeg;base64,/9j/test");
+  try {
+    visit("/trip/ny-trip/itinerary?day=1");
+    fireEvent.click(await screen.findByRole("link", { name: "Add photo for Sunset Café" }));
+    await screen.findByText("Photo check-in");
+    expect(screen.queryByRole("button", { name: "Save Check-In" })).toBeNull();
+    expect(screen.getByLabelText("Take photo")).toHaveAttribute("capture", "environment");
+    fireEvent.change(screen.getByLabelText("Upload photo"), {
+      target: { files: [new File(["test"], "trip.jpg", { type: "image/jpeg" })] },
+    });
+    fireEvent.change(await screen.findByLabelText("Caption"), {
+      target: { value: "Our last lunch" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Check-In" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save Check-In" }));
+    expect(read().trips[0].photos).toHaveLength(0);
+    expect(read().trips[0].days[1].activities[0].status).toBe("pending");
+    expect(await screen.findByText(/1 of 2 places visited/)).toBeInTheDocument();
+    expect(read().trips[0].photos[0]).toMatchObject({
+      day: 1,
+      activityId: "last",
+      placeId: "last",
+      caption: "Our last lunch",
+      src: "/api/photos/sample",
+    });
+    fireEvent.click(screen.getByRole("link", { name: "View Memories" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Scrapbook" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    expect(screen.getAllByText("Our last lunch").length).toBeGreaterThan(0);
+    expect(read().trips[0].days[0].activities[0].status).toBe("skipped");
+  } finally {
+    compress.mockRestore();
+  }
 });

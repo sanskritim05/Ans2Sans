@@ -34,9 +34,7 @@ function Capsule() {
   const city = getCity(trip.cityId);
   const unlocked = isCapsuleUnlocked(trip, today);
   const prog = tripProgress(trip);
-  const checkins = trip.days
-    .flatMap((d) => d.activities)
-    .filter((a) => a.status === "done" && a.kind === "place").length;
+  const checkins = prog.done;
   const released = isScrapbookReleased(trip, today);
 
   if (!unlocked) {

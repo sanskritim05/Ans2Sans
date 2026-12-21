@@ -1,3 +1,4 @@
+import { hasPhoto } from "./checkins";
 import { addDays, diffDays, tripLength } from "./dates";
 import type { Trip } from "./types";
 
@@ -35,9 +36,9 @@ export function isScrapbookReleased(trip: Pick<Trip, "endDate">, today: string) 
   return today >= scrapbookReleaseDate(trip);
 }
 
-export function tripProgress(trip: Pick<Trip, "days">) {
+export function tripProgress(trip: Pick<Trip, "days" | "photos">) {
   const acts = trip.days.flatMap((d) => d.activities).filter((a) => a.kind === "place");
-  const done = acts.filter((a) => a.status !== "pending").length;
+  const done = acts.filter((a) => a.status === "done" && hasPhoto(trip, a)).length;
   return {
     done,
     total: acts.length,

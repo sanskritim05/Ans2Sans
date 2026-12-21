@@ -31,6 +31,7 @@ export const modeLabel: Record<Mode, string> = { walk: "walk", transit: "transit
 export function Timeline({
   activities,
   placeNotes,
+  photoAction,
   startMin,
   mode,
   priorityIds,
@@ -43,6 +44,7 @@ export function Timeline({
   rainy,
 }: {
   activities: Activity[];
+  photoAction?: (activity: Activity) => React.ReactNode;
   placeNotes?: Record<string, string> | undefined;
   startMin?: number;
   mode: Mode;
@@ -272,9 +274,12 @@ export function Timeline({
                       {a.conflict}
                     </p>
                   )}
-                  {editable && a.status === "pending" && (
-                    <div className="flex justify-end border-t px-2 py-1.5">
-                      <Controls a={a} onEdit={onEdit} onRemove={onRemove} onMove={onMove} />
+                  {(photoAction || (editable && a.status === "pending")) && (
+                    <div className="flex flex-wrap items-center justify-end gap-1 border-t px-2 py-1.5">
+                      {photoAction?.(a)}
+                      {editable && a.status === "pending" && (
+                        <Controls a={a} onEdit={onEdit} onRemove={onRemove} onMove={onMove} />
+                      )}
                     </div>
                   )}
                 </article>

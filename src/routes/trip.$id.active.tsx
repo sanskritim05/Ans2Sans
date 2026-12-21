@@ -127,7 +127,7 @@ function Active() {
       <div className="mt-3">
         <div className="mb-1 flex justify-between text-xs font-bold">
           <span>
-            Trip progress · {prog.done}/{prog.total} stops
+            Photo check-ins · {prog.done}/{prog.total} stops
           </span>
           <span>{prog.pct}%</span>
         </div>

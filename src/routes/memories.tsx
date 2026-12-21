@@ -1,7 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { missingPhotos } from "@/lib/checkins";
+import { Camera } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { TripLink } from "@/components/app/cards";
 import { Page, PageHeader, pillButton } from "@/components/app/ui";
-import { getCity } from "@/data/registry";
+import { getCity, getPlace } from "@/data/registry";
 import { formatRange } from "@/lib/dates";
 import { useApp } from "@/lib/store";
 import { isCapsuleUnlocked, isScrapbookReleased, tripPhase } from "@/lib/trip-status";
@@ -29,7 +31,8 @@ function Memories() {
         {trips.map((t) => {
           const c = getCity(t.cityId);
           const open = isCapsuleUnlocked(t, today);
-          const book = isScrapbookReleased(t, today);
+          const book = isScrapbookReleased(t, today) && t.photos.length > 0;
+          const missing = missingPhotos(t, today);
           return (
             <article key={t.id} className="overflow-hidden rounded-3xl bg-card shadow-soft">
               <img
@@ -40,11 +43,45 @@ function Memories() {
               <div className="p-4">
                 <h3 className="text-xl font-semibold">{t.name}</h3>
                 <p className="text-xs font-bold text-muted-foreground">
-                  {formatRange(t.startDate, t.endDate)} · {t.photos.length} memories ·{" "}
-                  {book ? "Scrapbook ready" : open ? "Capsule unlocked" : "Capsule locked"}
+                  {formatRange(t.startDate, t.endDate)} · {t.photos.length}{" "}
+                  {t.photos.length === 1 ? "photo" : "photos"} ·{" "}
+                  {!t.photos.length
+                    ? "Add your first photo"
+                    : book
+                      ? "Scrapbook ready"
+                      : open
+                        ? "Capsule unlocked"
+                        : "Capsule locked"}
                   {t.group ? " · Group" : ""}
                 </p>
-                <div className="mt-3 flex gap-2">
+                {!!missing.length && (
+                  <details className="mt-3 rounded-2xl bg-secondary p-3">
+                    <summary className="cursor-pointer text-sm font-bold">
+                      Add visit photos ({missing.length})
+                    </summary>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Choose a place you visited. Your photo marks it visited and goes into the
+                      scrapbook.
+                    </p>
+                    <ul className="mt-2 divide-y">
+                      {missing.map(({ activity, day }) => (
+                        <li key={activity.id}>
+                          <Link
+                            className="flex items-center gap-2 py-3 text-sm font-bold text-primary-strong"
+                            to="/trip/$id/checkin"
+                            params={{ id: t.id }}
+                            search={{ day, activity: activity.id, from: "memories" }}
+                          >
+                            <Camera className="size-4 shrink-0" />
+                            Day {day + 1} · {getPlace(activity.placeId)?.name ?? "Add photo"}
+                            {activity.status === "skipped" ? " (skipped)" : ""}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
                   <TripLink trip={t} view="capsule" className={pillButton({ size: "sm" })}>
                     View Memories
                   </TripLink>
