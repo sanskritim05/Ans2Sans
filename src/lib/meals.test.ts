@@ -94,3 +94,18 @@ it("keeps excess restaurant picks available instead of stacking meals", () => {
   expect(plan.unscheduled.some((u) => u.reason.includes("meal"))).toBe(true);
   expect(acts.filter((a) => a.placeId).length + plan.unscheduled.length).toBe(selected.length);
 });
+
+it("does not wait or travel to a skipped stop and preserves the last completed visit", () => {
+  const first = { ...sights[0]!, start: 480, status: "done" as const };
+  const skipped = {
+    ...dinner,
+    meal: "dinner" as const,
+    start: 1110,
+    status: "skipped" as const,
+    travelMin: 60,
+  };
+  const result = layoutDay([first, skipped, { ...cafe, meal: "snack" }], ctx.lookup, 480, ctx.mode);
+  expect(result.activities[0]).toEqual(first);
+  expect(result.activities[1]!.travelMin).toBe(0);
+  expect(result.activities[2]!.start).toBe(605);
+});

@@ -1085,3 +1085,74 @@ it("offers Roosevelt Island directly in NYC place search when Photon fails", asy
   fireEvent.click(await screen.findByRole("button", { name: "Add Roosevelt Island" }));
   expect(screen.getByText("Selected (1)")).toBeInTheDocument();
 });
+
+it("repairs the 3 PM café gap and updates arrivals after duration edits, reordering and deletion", async () => {
+  seedNYTrip();
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const trip = state.trips[0];
+  trip.startHour = 10;
+  trip.transport = "walk";
+  const base = {
+    cityId: trip.cityId,
+    image: "place.jpg",
+    description: "Test",
+    lat: 40.72,
+    lng: -74,
+    tags: [],
+    cost: 0,
+    close: 20,
+  };
+  state.places = {
+    genesis: {
+      ...base,
+      id: "genesis",
+      name: "Genesis House",
+      category: "Landmark",
+      duration: 60,
+      open: 10.75,
+    },
+    paradiso: {
+      ...base,
+      id: "paradiso",
+      name: "Caffe Paradiso",
+      category: "Food",
+      duration: 30,
+      open: 8,
+      lat: 40.7315,
+    },
+  };
+  trip.days[0].activities = [
+    {
+      id: "a",
+      kind: "place",
+      placeId: "genesis",
+      start: 645,
+      travelMin: 0,
+      duration: 60,
+      status: "pending",
+    },
+    {
+      id: "b",
+      kind: "place",
+      placeId: "paradiso",
+      start: 900,
+      travelMin: 20,
+      duration: 30,
+      status: "pending",
+      meal: "snack",
+    },
+  ];
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  expect(await screen.findByText("Arrive 12:05 PM")).toBeInTheDocument();
+  expect(screen.getByText("Leave 12:35 PM")).toBeInTheDocument();
+  expect(screen.getByText(/45 min free · opens at 10:45 AM/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByLabelText("Edit activity")[0]!);
+  fireEvent.click(screen.getByRole("button", { name: "1h 30m" }));
+  expect(screen.getByText("Arrive 12:35 PM")).toBeInTheDocument();
+  fireEvent.click(screen.getAllByLabelText("Move earlier")[1]!);
+  expect(screen.getByText("Arrive 10:00 AM")).toBeInTheDocument();
+  expect(screen.getByText("Arrive 10:50 AM")).toBeInTheDocument();
+  fireEvent.click(screen.getAllByLabelText("Remove activity")[0]!);
+  expect(screen.getByText("Arrive 10:45 AM")).toBeInTheDocument();
+});

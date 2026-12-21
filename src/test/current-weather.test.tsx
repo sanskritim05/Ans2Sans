@@ -52,10 +52,10 @@ it("requests the place coordinates, shows local nighttime conditions and refresh
   expect(params.get("latitude")).toBe(String(kyoto.lat));
   expect(params.get("longitude")).toBe(String(kyoto.lng));
   expect(params.get("timezone")).toBe("auto");
-  expect(screen.getByText("2026-12-19 · 01:45")).toBeInTheDocument();
+  expect(screen.getByText("2026-12-19 · 1:45 AM")).toBeInTheDocument();
   expect(screen.getByText("Feels like 5°C")).toBeInTheDocument();
   expect(screen.getByText("Humidity 79%")).toBeInTheDocument();
-  expect(screen.getByText("Wind 2 km/h")).toBeInTheDocument();
+  expect(screen.getByText("Wind 1 mph")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Refresh weather" }));
   expect(await screen.findByText("4°C · Rain")).toBeInTheDocument();
 });
