@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { useVenueChoice } from "@/lib/use-venue-choice";
 import { AddByAddress } from "./AddByAddress";
 import { useState } from "react";
@@ -14,7 +15,7 @@ export function VenueStatus({ search }: { search: ReturnType<typeof useVenues> }
           <span>
             {search.worldwide
               ? "Worldwide results · Check travel distance before adding."
-              : "Within 30 km of your trip city"}
+              : `Within ${fmtMiles(30)} of your trip city`}
           </span>
           <button
             type="button"

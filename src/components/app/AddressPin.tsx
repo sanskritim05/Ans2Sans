@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { useEffect, useRef, useState } from "react";
 import { useCitySearch } from "@/lib/hooks";
 import type { City } from "@/lib/types";
@@ -111,7 +112,11 @@ export function AddressPin({
         className="isolate h-64 w-full rounded-xl"
         aria-label="Choose location on map"
       />
-      {tooFar && <p role="alert">Choose a point within 30 km of {center.name}.</p>}
+      {tooFar && (
+        <p role="alert">
+          Choose a point within {fmtMiles(30)} of {center.name}.
+        </p>
+      )}
       <button
         type="button"
         className={pillButton({ size: "sm" })}

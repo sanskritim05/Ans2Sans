@@ -1,3 +1,5 @@
+import { miles } from "@/lib/units";
+import { fmtLocalTime } from "@/lib/dates";
 import { useApp } from "@/lib/store";
 import { temperature } from "@/lib/temperature";
 import {
@@ -128,10 +130,10 @@ export function CurrentWeather({
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <span>Feels like {temperature(data.feelsLike, unit)}</span>
             <span>Humidity {data.humidity}%</span>
-            <span>Wind {data.wind} km/h</span>
+            <span>Wind {Math.round(miles(data.wind))} mph</span>
           </div>
           <p className="mt-2 text-xs">
-            <time dateTime={data.time}>{data.time.replace("T", " · ")}</time> local time ·{" "}
+            <time dateTime={data.time}>{fmtLocalTime(data.time)}</time> local time ·{" "}
             <a
               className="underline underline-offset-2"
               href="https://open-meteo.com/"

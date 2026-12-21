@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Clock, Heart, Info, MapPin, RotateCcw, Sparkles, Wallet, X } from "lucide-react";
 import type { Rec } from "@/lib/recommend";
@@ -199,7 +200,7 @@ export function SwipeDeck({
                 {card.nearestKm !== null && (
                   <span className="flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5" />
-                    {card.nearestKm.toFixed(1)} km from your picks
+                    {fmtMiles(card.nearestKm)} from your picks
                   </span>
                 )}
               </div>
