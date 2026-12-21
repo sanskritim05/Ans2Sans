@@ -78,11 +78,28 @@ export async function searchNYC(query: string, signal: AbortSignal): Promise<Ven
     )
     .trim();
   if (words.length < 3) return [];
+  return nycRestaurants({ $q: words, $limit: "12" }, signal);
+}
+
+export function nearbyNYC(lat: number, lng: number, signal: AbortSignal, radius = 1) {
+  // Apply the precise radius after the bounding box lookup.
+  return nycRestaurants(
+    {
+      $where: `latitude::number between ${lat - radius * 0.015} and ${lat + radius * 0.015} AND longitude::number between ${lng - radius * 0.02} and ${lng + radius * 0.02} AND dba is not null`,
+      $limit: "15000",
+    },
+    signal,
+  );
+}
+
+async function nycRestaurants(
+  filters: Record<string, string>,
+  signal: AbortSignal,
+): Promise<Venue[]> {
   const params = new URLSearchParams({
     $select:
       "distinct camis,dba,building,street,boro,zipcode,latitude,longitude,cuisine_description",
-    $q: words,
-    $limit: "12",
+    ...filters,
   });
   const rows = await lookup<Restaurant[]>(
     `https://data.cityofnewyork.us/resource/43nn-pn8j.json?${params}`,
