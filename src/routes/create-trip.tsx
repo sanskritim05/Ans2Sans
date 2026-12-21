@@ -757,7 +757,8 @@ function StepTravelers({ trip, set }: StepProps) {
           <div>
             <p className="font-bold">Make it a group trip</p>
             <p className="text-xs text-muted-foreground">
-              Invite friends to suggest & vote on places
+              After planning, open Group on your itinerary to create a link. Friends join with their
+              own accounts and can suggest places, vote and edit the schedule.
             </p>
           </div>
         </div>

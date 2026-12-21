@@ -1612,3 +1612,112 @@ it("previews a future stop photo without checking in or changing the real scrapb
     compress.mockRestore();
   }
 });
+
+it("lets the organizer fit a voted pick into a gap without rebuilding the trip", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.status = "planned";
+  trip.confirmed = true;
+  trip.travelers = 2;
+  trip.startDate = trip.endDate = trip.days[0].date = "2099-12-28";
+  const ids = ["start", "finish", "pick"];
+  for (const id of ids)
+    state.places[id] = {
+      id,
+      cityId: trip.cityId,
+      name: id,
+      category: "Shopping",
+      tags: [],
+      description: id,
+      open: 9,
+      close: 18,
+      duration: 30,
+      lat: 40.72,
+      lng: -74,
+      image: "place.jpg",
+      cost: 0,
+    };
+  trip.days[0].activities = ids.slice(0, 2).map((id, i) => ({
+    id,
+    placeId: id,
+    kind: "place",
+    status: "pending",
+    start: 540 + i * 120,
+    duration: 30,
+    travelMin: i * 5,
+  }));
+  trip.group = {
+    members: [
+      { id: "me", role: "organizer", name: "You", color: "chart-1" },
+      { id: "friend", role: "member", name: "Sam", color: "chart-2" },
+    ],
+    finalized: false,
+    inviteCode: "TEST",
+    suggestions: [{ placeId: "pick", by: "friend", votes: { friend: "yes", me: "no" } }],
+  };
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/group");
+  expect(await screen.findByText("How to plan together")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add approved places (0)" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Vote yes for pick" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add approved places (1)" }));
+  expect(read().trips[0].days[0].activities.map((a: { start: number }) => a.start)).toEqual([
+    540, 575, 660,
+  ]);
+  expect(screen.getByText("Day 1 at 9:35 AM")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add approved places (0)" })).toBeDisabled();
+});
+
+it("fits only new review picks and keeps custom stop times and durations", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.startDate = trip.endDate = trip.days[0].date = "2099-12-28";
+  trip.confirmed = true;
+  trip.status = "planned";
+  trip.places = ["original", "added"].map((placeId) => ({
+    placeId,
+    priority: false,
+    source: "must",
+  }));
+  for (const id of ["original", "added"])
+    state.places[id] = {
+      id,
+      cityId: trip.cityId,
+      name: id,
+      category: "Shopping",
+      description: id,
+      tags: [],
+      open: 9,
+      close: 18,
+      duration: 20,
+      lat: 40.72,
+      lng: -74,
+      image: "place.jpg",
+      cost: 0,
+    };
+  const original = {
+    id: "original-stop",
+    placeId: "original",
+    kind: "place",
+    start: 570,
+    duration: 55,
+    status: "pending",
+    travelMin: 0,
+  };
+  trip.days[0].activities = [original];
+  trip.days[0].startHour = 9.5;
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/review");
+  fireEvent.click(await screen.findByRole("button", { name: "Fit new places into my itinerary" }));
+  await screen.findByRole("button", { name: "Add" });
+  const result = read().trips[0];
+  expect(result.confirmed).toBe(true);
+  expect(result.days[0].activities).toEqual([
+    original,
+    expect.objectContaining({ placeId: "added", start: 630 }),
+  ]);
+});

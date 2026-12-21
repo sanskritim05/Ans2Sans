@@ -98,8 +98,12 @@ function Join() {
                 {trip.group?.members.map((m) => m.name).join(", ")}
               </p>
               <p className="text-sm text-muted-foreground">
-                Join to suggest places, vote, follow the shared itinerary and add photos to the
-                group time capsule.
+                This trip will appear in My Trips. Everyone can edit the itinerary and see each
+                other’s votes. Suggest a place here for the organizer to add after voting.
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Check-in photos are shared with the group. Your personal expenses and scrapbook
+                edits stay private.
               </p>
               {already ? (
                 <Link

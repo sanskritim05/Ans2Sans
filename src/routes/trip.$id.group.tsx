@@ -1,3 +1,4 @@
+import { addStops, placement } from "@/lib/add-stop";
 import { AddByAddress } from "@/components/app/AddByAddress";
 import { VenueStatus } from "@/components/app/VenueResults";
 import { asPlace, matchesPlace } from "@/services/place-search";
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/trip/$id/group")({
 
 function Group() {
   const { id } = Route.useParams();
-  const { getTrip, updateTrip, state, online, savePlaces } = useApp();
+  const { getTrip, updateTrip, state, online, savePlaces, today } = useApp();
   const actions = useGroupActions();
   const navigate = useNavigate();
   const trip = getTrip(id);
@@ -74,8 +75,8 @@ function Group() {
         <PageHeader title="Plan together" subtitle={trip.name} />
         <EmptyState
           icon={<Users className="h-6 w-6" />}
-          title="Make it a group trip"
-          body="Invite friends to suggest places, vote on plans and fill a shared time capsule together."
+          title="Plan this trip together"
+          body="Start a group, then create an invite link. Friends sign in or create an account and tap Join the trip. You’ll all see the same itinerary."
         >
           <button
             onClick={() =>
@@ -149,21 +150,29 @@ function Group() {
     yes: Object.values(votes).filter((v) => v === "yes").length,
     no: Object.values(votes).filter((v) => v === "no").length,
   });
+  const approved = g.suggestions.flatMap((s) => {
+    const counts = tally(s.votes);
+    const place = getPlace(s.placeId) ?? s.place;
+    return place &&
+      counts.yes > counts.no &&
+      !trip.places.some((x) => x.placeId === s.placeId) &&
+      !placement(trip, s.placeId)
+      ? [{ place, source: "group" as const }]
+      : [];
+  });
   const finalize = () => {
-    const ok = g.suggestions
-      .filter((s) => tally(s.votes).yes > tally(s.votes).no)
-      .map((s) => s.placeId);
+    if (!isOrganizer || !approved.length) return;
+    savePlaces(approved.map((a) => a.place));
+    const result = addStops(trip, approved, getPlace, { today });
     updateTrip(id, (t) => ({
-      ...t,
+      ...addStops(t, approved, getPlace, { today }),
       group: t.group && { ...t.group, finalized: true },
-      places: [
-        ...t.places,
-        ...ok
-          .filter((p) => !t.places.some((x) => x.placeId === p))
-          .map((placeId) => ({ placeId, source: "group" as const, priority: false })),
-      ],
     }));
-    toast.success(`${ok.length} group favorite${ok.length === 1 ? "" : "s"} added to the trip`);
+    const pending = approved.filter((a) => !placement(result, a.place.id)).length;
+    if (!trip.days.length)
+      toast.success("Added to your places. Review them to build the itinerary.");
+    else if (pending) toast.info(`${pending} couldn’t fit. See Not in the plan on your itinerary.`);
+    else toast.success("Added the group’s picks. Existing times stayed the same.");
   };
   const share = async () => {
     setBusy(true);
@@ -178,9 +187,9 @@ function Group() {
       setBusy(false);
     }
   };
-  const copy = async () => {
+  const copy = async (shareLink = false) => {
     try {
-      if (navigator.share)
+      if (shareLink && navigator.share)
         await navigator.share({
           title: `Join ${trip.name} on Ans2Sans`,
           text: `Help plan our trip to ${city?.name}!`,
@@ -191,11 +200,12 @@ function Group() {
         toast.success("Invite link copied");
       }
     } catch {
-      /* cancelled */
+      if (!shareLink) toast.error("Select and copy the invite link above.");
     }
   };
   const inTrip = new Set([
     ...trip.places.map((p) => p.placeId),
+    ...trip.days.flatMap((d) => d.activities.map((a) => a.placeId)),
     ...g.suggestions.map((s) => s.placeId),
   ]);
 
@@ -217,21 +227,34 @@ function Group() {
           <div className="relative">
             <p className="flex items-center gap-2 text-sm font-extrabold text-sea-strong">
               <Wifi className="h-4 w-4" />
-              Live: changes sync to everyone
+              {online ? "Shared itinerary · updates automatically" : "Offline · reconnect to sync"}
             </p>
-            <p className="mt-2 font-display text-2xl font-semibold">Invite code: {g.inviteCode}</p>
+            <p className="mt-2 font-display text-2xl font-semibold">Invite friends</p>
+            <p className="mt-1 text-sm">
+              Anyone with this link can sign in and join. Send it only to your travel group.
+            </p>
             <p className="mt-1 break-all text-xs text-muted-foreground">{link}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => void copy()} className={pillButton({ size: "sm" })}>
-                {typeof navigator !== "undefined" && "share" in navigator ? (
-                  <Share2 className="h-4 w-4" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-                Invite friends
+                <Copy className="h-4 w-4" /> Copy invite link
               </button>
+              {typeof navigator !== "undefined" && "share" in navigator && (
+                <button
+                  onClick={() => void copy(true)}
+                  className={pillButton({ variant: "outline", size: "sm" })}
+                >
+                  <Share2 className="size-4" />
+                  Share link
+                </button>
+              )}
               <button
-                onClick={() => void actions.refresh(g.inviteCode).then(() => toast("Up to date"))}
+                disabled={!online}
+                onClick={() =>
+                  void actions
+                    .refresh(g.inviteCode)
+                    .then(() => toast("Up to date"))
+                    .catch(() => toast.error("Couldn’t sync. Try again."))
+                }
                 className={pillButton({ variant: "outline", size: "sm" })}
               >
                 <RefreshCw className="h-4 w-4" />
@@ -243,8 +266,8 @@ function Group() {
           <div className="relative">
             <p className="font-display text-xl font-semibold">Invite your travel crew</p>
             <p className="mt-1 text-sm">
-              Share a link so friends can join, suggest places, vote, and add photos to the shared
-              time capsule. Everyone sees the same itinerary.
+              Create a link and send it to your friends. They sign in or create an account, then tap
+              Join the trip. Each person gets the shared plan in My Trips.
             </p>
             {canShare ? (
               <button
@@ -269,7 +292,10 @@ function Group() {
       </Card>
 
       <section className="mt-6">
-        <h2 className="mb-3 text-xl font-semibold">Group members ({g.members.length})</h2>
+        <h2 className="mb-3 text-xl font-semibold">
+          {g.members.length} joined · {trip.travelers} planned{" "}
+          {trip.travelers === 1 ? "traveler" : "travelers"}
+        </h2>
         <ul className="flex flex-wrap gap-3">
           {g.members.map((m) => (
             <li
@@ -281,15 +307,51 @@ function Group() {
               </span>
               <span className="text-sm font-bold">{m.id === me ? "You" : m.name}</span>
               {m.role === "organizer" && (
-                <Crown className="h-3.5 w-3.5 text-amber-500" aria-label="Organizer" />
+                <span className="flex items-center gap-1 text-xs font-bold text-muted-foreground">
+                  <Crown className="size-3.5" /> Organizer
+                </span>
               )}
             </li>
           ))}
         </ul>
       </section>
 
-      <section className="mt-8">
-        <div className="mb-3 flex items-center justify-between">
+      <Card className="mt-5 space-y-3">
+        <h2 className="text-xl font-semibold">How to plan together</h2>
+        <ol className="space-y-3 text-sm">
+          {[
+            [
+              "Suggest a place",
+              "Anyone can suggest a stop below. Your suggestion starts with your yes vote.",
+            ],
+            [
+              "Vote together",
+              "Votes are visible to everyone. You can change yours until a place is added. More yes than no votes qualifies it. Ties stay open.",
+            ],
+            [
+              isOrganizer ? "Add approved places" : "The organizer adds the picks",
+              trip.days.length
+                ? "New stops go into open slots. If one won’t fit, check Not in the plan on the itinerary."
+                : "Approved places go into the list for your first itinerary.",
+            ],
+          ].map(([title, body], i) => (
+            <li key={title} className="flex items-start gap-3">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-bold text-primary-strong">
+                {i + 1}
+              </span>
+              <div>
+                <p className="font-bold">{title}</p>
+                <p className="text-muted-foreground">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="border-t pt-3 text-sm">
+          Direct itinerary edits skip voting and apply to everyone.
+        </p>
+      </Card>
+      <section className="mt-6">
+        <div className="mb-3 flex flex-wrap gap-2 items-center justify-between">
           <h2 className="text-xl font-semibold">Suggestions & votes</h2>
           <button onClick={() => setSuggesting(true)} className={pillButton({ size: "sm" })}>
             <Plus className="h-4 w-4" />
@@ -298,8 +360,7 @@ function Group() {
         </div>
         {!g.suggestions.length && (
           <p className="rounded-3xl bg-card p-6 text-center text-sm text-muted-foreground">
-            No suggestions yet. Be the first! Places with more yes than no votes join the trip when
-            the organizer finalizes.
+            No suggestions yet. Choose a place to start voting.
           </p>
         )}
         <ul className="space-y-3">
@@ -308,16 +369,26 @@ function Group() {
             const t = tally(s.votes);
             const mine = s.votes[me];
             const pct = t.yes + t.no ? (t.yes / (t.yes + t.no)) * 100 : 0;
-            const added = trip.places.some((x) => x.placeId === s.placeId);
+            const slot = placement(trip, s.placeId);
+            const added = !!slot || trip.places.some((x) => x.placeId === s.placeId);
             return (
               <li key={s.placeId} className="rounded-3xl bg-card p-3 shadow-soft">
                 <div className="flex items-center gap-3">
                   <img src={p?.image} alt="" className="h-16 w-16 rounded-2xl object-cover" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold">{p?.name ?? "A place"}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Suggested by {memberName(s.by)}
-                      {added ? " · in the trip" : ""}
+                    <p className="text-xs text-muted-foreground">Suggested by {memberName(s.by)}</p>
+                    <p className="text-xs font-bold text-primary-strong">
+                      {slot ??
+                        (added
+                          ? trip.days.length
+                            ? "Not in the plan"
+                            : "In the place list"
+                          : t.yes > t.no
+                            ? "Ready to add"
+                            : t.yes === t.no
+                              ? "Tied · waiting for votes"
+                              : "More no votes")}
                     </p>
                     <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-secondary">
                       <div
@@ -329,7 +400,8 @@ function Group() {
                   <div className="flex gap-1">
                     <button
                       aria-pressed={mine === "yes"}
-                      aria-label="Vote yes"
+                      disabled={added}
+                      aria-label={`Vote yes for ${p?.name}`}
                       onClick={() => vote(s.placeId, "yes")}
                       className={cn(
                         "tap flex h-10 min-w-10 items-center justify-center gap-1 rounded-full px-2 text-sm font-bold",
@@ -341,7 +413,8 @@ function Group() {
                     </button>
                     <button
                       aria-pressed={mine === "no"}
-                      aria-label="Vote no"
+                      disabled={added}
+                      aria-label={`Vote no for ${p?.name}`}
                       onClick={() => vote(s.placeId, "no")}
                       className={cn(
                         "tap flex h-10 min-w-10 items-center justify-center gap-1 rounded-full px-2 text-sm font-bold",
@@ -367,36 +440,38 @@ function Group() {
         {isOrganizer ? (
           <button
             onClick={finalize}
-            disabled={!g.suggestions.length}
+            disabled={!approved.length}
             className={pillButton({ size: "lg", className: "mt-6 w-full" })}
           >
             <Check className="h-4 w-4" />
-            {g.finalized ? "Add newly approved places" : "Finalize: add the group's favorites"}
+            Add approved places ({approved.length})
           </button>
         ) : (
           <p className="mt-6 text-center text-sm text-muted-foreground">
             The organizer adds approved places to the plan.
           </p>
         )}
-        {trip.days.length > 0 && (
+        {!trip.days.length && (
           <Link
             to="/trip/$id/review"
             params={{ id }}
             className={pillButton({ variant: "outline", className: "mt-3 w-full" })}
           >
-            Re-plan the itinerary with group picks
+            Review places and build itinerary
           </Link>
         )}
       </section>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        <Link
-          to="/trip/$id/itinerary"
-          params={{ id }}
-          className={pillButton({ variant: "soft", size: "sm" })}
-        >
-          Shared itinerary
-        </Link>
+        {trip.days.length > 0 && (
+          <Link
+            to="/trip/$id/itinerary"
+            params={{ id }}
+            className={pillButton({ variant: "soft", size: "sm" })}
+          >
+            Shared itinerary
+          </Link>
+        )}
         <Link
           to="/trip/$id/capsule"
           params={{ id }}
