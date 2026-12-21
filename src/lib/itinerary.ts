@@ -11,7 +11,7 @@ const DAY_END = 21 * 60; // latest a stop may start
 const LUNCH_AFTER = 12 * 60;
 const LUNCH_MIN = 60;
 type Meal = NonNullable<Activity["meal"]>;
-export const mealLabels = { lunch: "Lunch break", snack: "Coffee or snack", dinner: "Dinner" };
+export const mealLabels = { lunch: "Lunch break", snack: "Café", dinner: "Dinner" };
 export const mealStart = { lunch: 11 * 60 + 45, snack: 0, dinner: 18 * 60 + 30 };
 const mealLatest = { lunch: 14 * 60, snack: 16 * 60 + 30, dinner: 21 * 60 };
 
@@ -83,9 +83,36 @@ export function layoutDay(
   return { activities: out, conflicts };
 }
 
-/** Repair schedules saved under the former 3 PM coffee rule without reordering visits. */
-export function refreshCoffeeTime(day: Day, lookup: Lookup, mode: Mode) {
-  const acts = day.activities;
+/** Remove old placeholder breaks while preserving the user's stop order and real cafés. */
+export function refreshSavedDay(day: Day, lookup: Lookup, mode: Mode) {
+  const acts = day.activities.filter(
+    (a) =>
+      !(
+        a.kind === "meal" &&
+        !a.placeId &&
+        (a.meal === "snack" || a.label?.trim().toLowerCase() === "coffee or snack")
+      ),
+  );
+  if (acts.length !== day.activities.length) {
+    if (!acts.length || acts.some((a) => a.placeId && !lookup(a.placeId)))
+      return { ...day, activities: acts };
+    // Keep all times before the removed break, including any manual delays.
+    const firstChange = acts.findIndex((a, i) => day.activities[i] !== a);
+    if (firstChange < 0) return { ...day, activities: acts };
+    const prefix = acts.slice(0, firstChange);
+    const locked = prefix.map((a) =>
+      a.status === "pending" ? { ...a, status: "done" as const } : a,
+    );
+    const updated = layoutDay(
+      [...locked, ...acts.slice(firstChange)],
+      lookup,
+      day.activities[0]!.start,
+      mode,
+    );
+    return { ...day, activities: [...prefix, ...updated.activities.slice(firstChange)] };
+  }
+  // Old selected cafés were always held until 3 PM.
+
   const index = acts.findIndex((a) => a.meal === "snack" && a.start === 900);
   if (index < 1 || acts.some((a) => a.status !== "pending" || (a.placeId && !lookup(a.placeId))))
     return day;
@@ -163,7 +190,7 @@ export function spaceMeals(
     }
     return true;
   });
-  if (!sights.length && !restaurants.length) return day;
+  if (!sights.length && !restaurants.length) return { ...day, activities: [] };
   const layout = (items: Activity[]) => layoutDay(items, lookup, start, mode).activities;
   let plan = layout(sights);
   const lastEnd = () =>
@@ -177,6 +204,10 @@ export function spaceMeals(
     sights.length > 0 &&
     lastEnd() - start + (start <= LUNCH_AFTER && lastEnd() >= LUNCH_AFTER ? LUNCH_MIN : 0) >=
       6 * 60;
+  const hasCafe = restaurants.some((a) => {
+    const p = lookup(a.placeId ?? "");
+    return p && isCafe(p);
+  });
   const insert = (meal: Meal, fallback: boolean) => {
     if (plan.some((a) => a.meal === meal)) return;
     const candidates = restaurants.filter((a) => {
@@ -188,7 +219,7 @@ export function spaceMeals(
         (meal === "snack" ? isCafe(p) : !isCafe(p))
       );
     });
-    if (fallback)
+    if (fallback && meal !== "snack")
       candidates.push({
         id: `meal-${day.date}-${meal}`,
         kind: "meal",
@@ -196,7 +227,7 @@ export function spaceMeals(
         label: mealLabels[meal],
         start: 0,
         travelMin: 0,
-        duration: meal === "snack" ? 25 : 60,
+        duration: 60,
         status: "pending",
       });
     let best: { score: number; items: Activity[]; id: string } | undefined;
@@ -230,11 +261,11 @@ export function spaceMeals(
         const target = meal === "lunch" ? 750 : meal === "snack" ? 930 : 1110;
         const score =
           (a.kind === "meal" ? 10000 : rank * 3) +
-          // Leave a sight on each side of the optional afternoon break.
-          (meal === "lunch" && fullDay && plan.length - i < 2 ? 65 : 0) +
+          (meal === "lunch" && fullDay && hasCafe && plan.length - i < 2 ? 65 : 0) +
           Math.max(0, stop.start - (i ? plan[i - 1]!.start + plan[i - 1]!.duration : start) - 30) +
           Math.abs(stop.start - target) +
-          items.reduce((sum, x) => sum + x.travelMin, 0);
+          items.reduce((sum, x) => sum + x.travelMin, 0) +
+          routeKm(items, lookup) * 20;
         if (!best || score < best.score) best = { score, items, id: a.id };
       }
     }
@@ -246,11 +277,98 @@ export function spaceMeals(
 
   if (start <= mealLatest.lunch) insert("lunch", lastEnd() >= LUNCH_AFTER && start <= 13 * 60);
   if (start <= mealLatest.dinner) insert("dinner", lastEnd() >= 15 * 60 || fullDay);
-  if (fullDay && plan.some((a) => a.meal === "dinner")) insert("snack", true);
+  if (hasCafe) insert("snack", false);
   return { ...day, activities: plan };
 }
 
+function routeKm(activities: Activity[], lookup: Lookup) {
+  let prev: Place | undefined;
+  let total = 0;
+  for (const a of activities) {
+    if (!a.placeId || a.status === "skipped") continue;
+    const place = lookup(a.placeId);
+    if (!place) continue;
+    if (prev) total += distanceKm(prev, place);
+    prev = place;
+  }
+  return total;
+}
+
+// Open-route 2-opt. Reverse segments of sights, keeping meal slots fixed and
+// counting the detour to each actual restaurant in the route length.
+function shortenRoute(
+  activities: Activity[],
+  input: Pick<GenerateInput, "lookup" | "mode" | "startHour">,
+  cap: number,
+  floorMin = 0,
+) {
+  const { lookup, mode, startHour } = input;
+  let best = activities;
+  let length = routeKm(best, lookup);
+  const slots = activities.flatMap((a, i) =>
+    a.kind === "place" && !a.meal && a.status === "pending" ? [i] : [],
+  );
+  const finish = (items: Activity[]) => {
+    const last = items.at(-1);
+    return last ? last.start + last.duration : 0;
+  };
+  const latestFinish = finish(activities);
+  for (let pass = 0; pass < slots.length; pass++) {
+    const base = best;
+    for (let i = 0; i < slots.length - 1; i++) {
+      for (let j = i + 1; j < slots.length; j++) {
+        const candidate = base.slice();
+        for (let k = i; k <= j; k++) candidate[slots[k]!] = base[slots[i + j - k]!]!;
+        const km = routeKm(candidate, lookup);
+        if (km >= length - 0.001) continue;
+        const { activities: items, conflicts } = layoutDay(
+          candidate,
+          lookup,
+          startHour * 60,
+          mode,
+          floorMin,
+        );
+        if (
+          conflicts.length ||
+          finish(items) > latestFinish ||
+          items.some(
+            (a) =>
+              a.status === "pending" &&
+              (a.meal ? a.start > mealLatest[a.meal] : a.start >= DAY_END),
+          ) ||
+          items.reduce((sum, a) => sum + (a.kind === "place" ? a.duration + a.travelMin : 0), 0) >
+            cap
+        )
+          continue;
+        best = items;
+        length = km;
+      }
+    }
+    if (best === base) break;
+  }
+  return best;
+}
+
 export function generateItinerary(input: GenerateInput): GenerateResult {
+  const plan = buildItinerary(input, false);
+  if (plan.days.length < 2) return plan;
+  // Try saving a distant neighborhood for tomorrow. Never trade a selected
+  // stop away just to reduce travel.
+  const grouped = buildItinerary(input, true);
+  const missing = new Set(plan.unscheduled.map((u) => u.placeId));
+  if (grouped.unscheduled.some((u) => !missing.has(u.placeId))) return plan;
+  const distance = (result: GenerateResult) =>
+    result.days.reduce((sum, d) => sum + routeKm(d.activities, input.lookup), 0);
+  return grouped.unscheduled.length < plan.unscheduled.length ||
+    distance(grouped) < distance(plan) - 0.001
+    ? grouped
+    : plan;
+}
+
+// About three quarters of a mile between neighborhoods.
+const NEIGHBORHOOD_GAP_KM = 1.2;
+
+function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateResult {
   const n = tripLength(input.startDate, input.endDate);
   const cap = PACE_CAPACITY[input.pace];
   const pool = input.selected
@@ -293,7 +411,7 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
       const here = prev;
       const now = t;
       const cost = (x: { s: TripPlace; place: Place }) => {
-        let c = (here ? distanceKm(here, x.place) : 0) - (x.s.priority ? 3 : 0);
+        let c = (here ? 4 * distanceKm(here, x.place) : 0) - (x.s.priority ? 3 : 0);
         if (input.weather) {
           const indoor = isIndoor(x.place);
           c += rainy ? (indoor ? -1.5 : 4) : indoor ? 0.4 : -0.4;
@@ -317,6 +435,14 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
         );
       });
       if (!pick) break;
+      if (
+        groupNearby &&
+        here &&
+        d + 1 < n &&
+        distanceKm(here, pick.place) > NEIGHBORHOOD_GAP_KM &&
+        !remaining.some((x) => x.place.eventDate === date && x.place.category !== "Food")
+      )
+        break;
       const travel = here ? travelMinutes(here, pick.place, input.mode) : 0;
       const start = Math.max(t + travel, pick.place.open * 60);
       acts.push({
@@ -333,16 +459,27 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
       prev = pick.place;
       remaining.splice(remaining.indexOf(pick), 1);
     }
-    const food = venues.map(({ place }): Activity => ({
-      id: `${place.id}-d${d}`,
-      kind: "place",
-      placeId: place.id,
-      start: 0,
-      travelMin: 0,
-      duration: place.duration,
-      status: "pending",
-    }));
-    const planned = spaceMeals({ date, activities: acts }, input, food, cap);
+    const food = venues
+      .filter(
+        ({ place }) =>
+          !groupNearby ||
+          d + 1 === n ||
+          place.eventDate ||
+          !acts.length ||
+          acts.some((a) => distanceKm(input.lookup(a.placeId!)!, place) <= NEIGHBORHOOD_GAP_KM),
+      )
+      .map(({ place }): Activity => ({
+        id: `${place.id}-d${d}`,
+        kind: "place",
+        placeId: place.id,
+        start: 0,
+        travelMin: 0,
+        duration: place.duration,
+        status: "pending",
+      }));
+    const ordered = shortenRoute(acts, input, cap);
+    const planned = spaceMeals({ date, activities: ordered }, input, food, cap);
+    planned.activities = shortenRoute(planned.activities, input, cap);
     days.push(planned);
     for (const a of planned.activities) {
       if (!a.meal || !a.placeId) continue;
@@ -475,32 +612,13 @@ export function replanDay(
       break;
     }
     case "rearrange": {
-      const fixed = acts.filter((a) => a.status !== "pending");
-      const pending = acts.filter((a) => a.status === "pending" && a.kind === "place" && !a.meal);
-      let cur = ctx.lookup(
-        [...fixed].reverse().find((a) => a.status === "done" && a.placeId)?.placeId ?? "",
+      const current = layoutDay(acts, ctx.lookup, ctx.startHour * 60, mode, ctx.nowMin).activities;
+      acts = shortenRoute(current, ctx, Infinity, ctx.nowMin);
+      notes.push(
+        acts === current
+          ? "Kept the current order after checking nearby stops."
+          : "Grouped nearby stops to reduce travel.",
       );
-      const ordered: Activity[] = [];
-      const left = [...pending];
-      while (left.length) {
-        left.sort((a, b) => {
-          const pa = ctx.lookup(a.placeId ?? "")!;
-          const pb = ctx.lookup(b.placeId ?? "")!;
-          const da = cur ? distanceKm(cur, pa) : 0;
-          const db = cur ? distanceKm(cur, pb) : 0;
-          const wa = ctx.priorityIds.has(pa.id) ? -1.5 : 0;
-          const wb = ctx.priorityIds.has(pb.id) ? -1.5 : 0;
-          return da + wa - (db + wb) || pa.close - pb.close;
-        });
-        const next = left.shift()!;
-        ordered.push(next);
-        cur = ctx.lookup(next.placeId ?? "");
-      }
-      let index = 0;
-      acts = acts.map((a) =>
-        a.status === "pending" && a.kind === "place" && !a.meal ? ordered[index++]! : a,
-      );
-      notes.push("Reordered remaining stops to reduce travel, keeping must-visits early.");
       break;
     }
   }

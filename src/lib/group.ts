@@ -4,6 +4,7 @@
  * while additive things (members, suggestions & votes, photos, check-ins) are merged
  * so nobody's contribution is lost.
  */
+import { refreshSavedDay } from "./itinerary";
 import { savedAccommodation } from "./types";
 import type { Activity, City, Day, GroupMember, Place, Suggestion, Trip } from "./types";
 
@@ -156,6 +157,9 @@ export function applyShared(local: Trip | undefined, shared: SharedTrip, version
   return {
     ...base,
     ...plan,
+    days: plan.days.map((day) =>
+      refreshSavedDay(day, (id) => shared.placeData.find((p) => p.id === id), plan.transport),
+    ),
     accommodation: savedAccommodation(plan.accommodation),
     group: plan.group ? { ...plan.group, shared: true, version } : null,
     updatedAt: new Date().toISOString(),

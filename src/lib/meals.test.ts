@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { getPlace } from "@/data/registry";
 import "./test-fixtures";
-import { generateItinerary, layoutDay, replanDay, spaceMeals } from "./itinerary";
+import { generateItinerary, layoutDay, refreshSavedDay, replanDay, spaceMeals } from "./itinerary";
 import type { Activity, Day, Place } from "./types";
 
 const date = "2027-03-12";
@@ -61,17 +61,13 @@ it("keeps dinner at 6:30 PM or later on relayout and assistant rearrange", () =>
   );
   expect(next.day.activities.map((a) => a.meal)).toEqual(day.activities.map((a) => a.meal));
 });
-it("adds optional breaks only on long days with room between stops", () => {
+it("only adds lunch and dinner when there are no selected food stops", () => {
   expect(
     spaceMeals({ date, activities: sights.slice(0, 1) }, ctx).activities.map((a) => a.id),
   ).toEqual(["morning"]);
   expect(spaceMeals({ date, activities: [] }, ctx).activities).toEqual([]);
   const plan = spaceMeals({ date, activities: sights }, ctx);
-  expect(plan.activities.filter((a) => a.meal).map((a) => a.meal)).toEqual([
-    "lunch",
-    "snack",
-    "dinner",
-  ]);
+  expect(plan.activities.filter((a) => a.meal).map((a) => a.meal)).toEqual(["lunch", "dinner"]);
 });
 it("keeps excess restaurant picks available instead of stacking meals", () => {
   const selected = [...sights, lunch, dinner, stop("Second dinner", 45, true, 18, 22)].map((a) => ({
@@ -108,4 +104,75 @@ it("does not wait or travel to a skipped stop and preserves the last completed v
   expect(result.activities[0]).toEqual(first);
   expect(result.activities[1]!.travelMin).toBe(0);
   expect(result.activities[2]!.start).toBe(605);
+});
+
+it("removes a saved placeholder and closes the gap without removing a real café", () => {
+  const first = { ...sights[0]!, start: 815 };
+  const snack: Activity = {
+    ...oldLunch,
+    label: "Coffee or snack",
+    meal: "snack",
+    start: 935,
+    duration: 25,
+  };
+  const next = { ...sights[1]!, start: 965, travelMin: 5 };
+  const saved = { date, activities: [first, snack, next] };
+  const updated = refreshSavedDay(saved, ctx.lookup, ctx.mode);
+  expect(updated.activities.map((a) => a.start)).toEqual([815, 940]);
+  expect(refreshSavedDay(updated, ctx.lookup, ctx.mode)).toBe(updated);
+  const real = { date, activities: [first, { ...cafe, meal: "snack" as const, start: 940 }] };
+  expect(refreshSavedDay(real, ctx.lookup, ctx.mode)).toBe(real);
+});
+
+function route(offsets: number[], endDate = date) {
+  const selected = offsets.map((delta, i) => {
+    const id = "route-" + i;
+    stop(id, 35);
+    const place = venues.get(id)!;
+    place.lat = 40.72 + delta;
+    place.lng = -74;
+    return { placeId: id, source: "must" as const, priority: i === 0 };
+  });
+  return generateItinerary({
+    ...ctx,
+    startDate: date,
+    endDate,
+    selected,
+    pace: "balanced",
+    crowds: true,
+  });
+}
+it("starts at an end of the route instead of doubling back from a central must-visit", () => {
+  const plan = route([0.004, 0, 0.009, 0.012]);
+  const ids = plan.days[0]!.activities.map((a) => a.placeId);
+  if (ids[0] === "route-3") ids.reverse();
+  expect(ids).toEqual(["route-1", "route-0", "route-2", "route-3"]);
+});
+it("keeps nearby stops on the same day when a second neighborhood fits tomorrow", () => {
+  const plan = route([0, 0.04, 0.001, 0.041], "2027-03-13");
+  expect(plan.days.map((day) => day.activities.map((a) => a.placeId).sort())).toEqual([
+    ["route-0", "route-2"],
+    ["route-1", "route-3"],
+  ]);
+  expect(plan.unscheduled).toEqual([]);
+});
+
+it("shortens an existing zigzag around a completed stop without moving it", () => {
+  const plan = route([0, 0.001, 0.01, 0.011]);
+  const order = [0, 2, 1, 3].map((i) =>
+    plan.days[0]!.activities.find((a) => a.placeId === "route-" + i)!,
+  );
+  const first = { ...order[0]!, status: "done" as const, start: 480 };
+  const result = replanDay(
+    { date, activities: [first, ...order.slice(1)] },
+    { type: "rearrange" },
+    { ...ctx, nowMin: 515, priorityIds: new Set(["route-2"]) },
+  );
+  expect(result.day.activities[0]).toEqual(first);
+  expect(result.day.activities.map((a) => a.placeId)).toEqual([
+    "route-0",
+    "route-1",
+    "route-2",
+    "route-3",
+  ]);
 });

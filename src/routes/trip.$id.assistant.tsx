@@ -358,7 +358,7 @@ function Assistant() {
           )}
           {pick === "rearrange" && (
             <p className="text-sm">
-              We'll reorder your remaining stops to cut travel time, keeping must-visits early.
+              We'll look for a shorter route between your remaining stops and keep meals in place.
             </p>
           )}
           {pick === "rain" && (
