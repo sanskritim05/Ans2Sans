@@ -27,3 +27,32 @@ it("respects radius, removes duplicates and keeps separate branches", () => {
   expect(foodMatches([a, b, copy], center, null, [], 0.5)).toHaveLength(1);
   expect(foodMatches([a, b, copy], center, null, [], 1)).toHaveLength(2);
 });
+
+it("expands backup map coverage when the radius grows in Edison", async () => {
+  const { nearbyTiles } = await import("./food-tiles");
+  const edison = { city: "Edison", lat: 40.519, lng: -74.412 };
+  const one = nearbyTiles(edison, 1),
+    two = nearbyTiles(edison, 2);
+  expect(one.length).toBeGreaterThan(4);
+  expect(two.length).toBeGreaterThan(one.length);
+  expect(two).toEqual(expect.arrayContaining(one));
+});
+
+it("can still time out map requests on browsers without AbortSignal.any", async () => {
+  const { timeoutSignal } = await import("./http");
+  const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+  Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
+  try {
+    const caller = new AbortController();
+    const request = timeoutSignal(1000, caller.signal);
+    expect(request.aborted).toBe(false);
+    caller.abort();
+    expect(request.aborted).toBe(true);
+    const timed = timeoutSignal(1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(timed.aborted).toBe(true);
+  } finally {
+    if (descriptor) Object.defineProperty(AbortSignal, "any", descriptor);
+    else Reflect.deleteProperty(AbortSignal, "any");
+  }
+});

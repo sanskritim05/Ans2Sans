@@ -1230,3 +1230,91 @@ it("uses a trip destination and NYC listings when location and the map service a
   fireEvent.click(screen.getByRole("button", { name: "New York" }));
   expect(await screen.findByText("Caffe Paradiso")).toBeInTheDocument();
 });
+
+it.each(["offline", "empty", "outside radius"])(
+  "finds Edison meals from device coordinates when the first source is %s",
+  async (scenario) => {
+    seedNYTrip();
+    const tiles = await import("@/services/food-tiles");
+    const { describeFood } = await import("@/services/food");
+    const nearby = vi
+      .spyOn(tiles, "tileFood")
+      .mockImplementation(async (center, _signal, radius) => [
+        describeFood({
+          ...center,
+          id: "edison-1",
+          name: "Edison Grill",
+          kind: "restaurant",
+          category: "Food",
+          countryCode: "US",
+          address: "Edison",
+        }),
+        ...(radius === 2
+          ? [
+              describeFood({
+                ...center,
+                lat: 40.54,
+                id: "edison-2",
+                name: "Further Grill",
+                kind: "restaurant",
+                category: "Food",
+                countryCode: "US",
+                address: "Edison",
+              }),
+            ]
+          : []),
+      ]);
+    const old = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+    const locate = vi.fn((success) =>
+      success({ coords: { latitude: 40.51912, longitude: -74.41212, accuracy: 850 } }),
+    );
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: { getCurrentPosition: locate },
+    });
+    const requests = vi.fn(async (url: string) => ({
+      ok: scenario !== "offline" && url.includes("overpass"),
+      json: async () => ({
+        elements:
+          scenario === "outside radius"
+            ? [
+                {
+                  id: 11,
+                  type: "node",
+                  lat: 40.8,
+                  lon: -74.5,
+                  tags: { name: "Far Away", amenity: "restaurant" },
+                },
+              ]
+            : [],
+      }),
+    }));
+    vi.stubGlobal("fetch", requests);
+    try {
+      visit("/food");
+      fireEvent.click(await screen.findByRole("button", { name: "Meal" }));
+      fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+      expect(await screen.findByText("Edison Grill")).toBeInTheDocument();
+      expect(screen.getByText(/may be off by/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Check location on map" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("40.519,-74.412"),
+      );
+      expect(locate).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.any(Function),
+        expect.objectContaining({ maximumAge: 0, enableHighAccuracy: true }),
+      );
+      expect(requests.mock.calls.some(([url]) => url.includes("cityofnewyork"))).toBe(false);
+      expect(screen.queryByText("Far Away")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Search radius"), { target: { value: "2" } });
+      expect(await screen.findByText("Further Grill")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Refresh location" }));
+      expect(locate).toHaveBeenCalledTimes(2);
+    } finally {
+      nearby.mockRestore();
+      if (old) Object.defineProperty(navigator, "geolocation", old);
+      else Reflect.deleteProperty(navigator, "geolocation");
+    }
+  },
+);
