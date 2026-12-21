@@ -1156,3 +1156,77 @@ it("repairs the 3 PM café gap and updates arrivals after duration edits, reorde
   fireEvent.click(screen.getAllByLabelText("Remove activity")[0]!);
   expect(screen.getByText("Arrive 10:45 AM")).toBeInTheDocument();
 });
+
+it("only requests location on tap, ranks coffee by vibe, and saves a nearby match", async () => {
+  seedNYTrip();
+  const locate = vi.fn((success) =>
+    success({ coords: { latitude: 40.71427, longitude: -74.00597 } }),
+  );
+  const old = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: { getCurrentPosition: locate },
+  });
+  try {
+    const places = [
+      { name: "Corner Coffee", amenity: "cafe" },
+      { name: "Garden Café", amenity: "cafe", outdoor_seating: "yes" },
+      { name: "Dinner House", amenity: "restaurant" },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url.includes("overpass")
+            ? {
+                elements: places.map((tags, id) => ({
+                  id,
+                  type: "node",
+                  lat: (40715 + id * 2) / 1000,
+                  lon: -74.006,
+                  tags: { ...tags, "addr:city": "New York" },
+                })),
+              }
+            : [],
+      })),
+    );
+    visit("/food");
+    fireEvent.click(await screen.findByRole("button", { name: "Coffee" }));
+    fireEvent.click(screen.getByRole("button", { name: "Outdoor seating" }));
+    expect(locate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    expect((await screen.findAllByRole("heading", { level: 3 }))[0]).toHaveTextContent(
+      "Garden Café",
+    );
+    expect(screen.queryByText("Dinner House")).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Directions" })[0]).toHaveAttribute(
+      "href",
+      expect.stringContaining("40.717,-74.006"),
+    );
+    fireEvent.click(screen.getByLabelText("Save Garden Café"));
+    expect(await screen.findByLabelText("Unsave Garden Café")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Meal" }));
+    expect(screen.getByText("Dinner House")).toBeInTheDocument();
+    expect(screen.queryByText("Garden Café")).toBeNull();
+  } finally {
+    if (old) Object.defineProperty(navigator, "geolocation", old);
+    else Reflect.deleteProperty(navigator, "geolocation");
+  }
+});
+
+it("uses a trip destination and NYC listings when location and the map service are unavailable", async () => {
+  seedNYTrip();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: url.includes("data.cityofnewyork"),
+      json: async () => [{ ...cafe, latitude: "40.715", longitude: "-74.006" }],
+    })),
+  );
+  visit("/food");
+  fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/search for a city/i);
+  fireEvent.click(screen.getByRole("button", { name: "New York" }));
+  expect(await screen.findByText("Caffe Paradiso")).toBeInTheDocument();
+});
