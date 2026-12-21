@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { getCity, getPlace } from "@/data/registry";
 import { groupGetFn, groupJoinFn, groupPushFn, groupShareFn } from "@/server/fns";
-import { applyShared, sharedHash, toShared, type GroupDoc } from "./group";
+import { addedStopIds, applyShared, sharedHash, toShared, type GroupDoc } from "./group";
 import { useApp } from "./store";
 import type { AppState, Trip } from "./types";
 
@@ -42,8 +42,12 @@ export function useGroupActions() {
       return doc;
     },
     async refresh(code: string) {
+      const current = app.state.trips.find((t) => t.group?.inviteCode === code);
+      if (current && syncedHash[current.id] && sharedHash(current) !== syncedHash[current.id])
+        throw Error("Local changes pending");
       const doc = await groupGetFn({ data: { code } });
-      if (doc) applyDoc(app, doc);
+      if (!doc) throw Error("Missing trip");
+      applyDoc(app, doc);
       return doc;
     },
   };
@@ -64,8 +68,14 @@ export function GroupSync() {
     busy.current.add(tripId);
     const sentHash = sharedHash(t);
     try {
+      const previous = syncedHash[tripId];
+      const added = previous ? addedStopIds(JSON.parse(previous), t) : undefined;
       const doc = await groupPushFn({
-        data: { code: t.group.inviteCode, trip: toShared(t, getPlace, getCity(t.cityId)) },
+        data: {
+          code: t.group.inviteCode,
+          trip: toShared(t, getPlace, getCity(t.cityId)),
+          ...(added ? { added } : {}),
+        },
       });
       const now = stateRef.current.trips.find((x) => x.id === tripId);
       // Only overlay the merged result if nothing changed locally while we were sending.

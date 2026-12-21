@@ -485,6 +485,70 @@ export function capacityCheck(selected: Place[], days: number, pace: Pace) {
   return { need, have, over: need > have, ratio: have ? need / have : 0 };
 }
 
+/** Try gaps and the end of the day. Only the next stop's travel time may change. */
+export function findStopSlot(
+  day: Day,
+  place: Place,
+  lookup: Lookup,
+  startHour: number,
+  mode: Mode,
+  floor = 0,
+) {
+  const acts = day.activities;
+  if ((place.eventDate && place.eventDate !== day.date) || acts.some((a) => a.placeId === place.id))
+    return;
+  let best: { day: Day; score: number; start: number } | undefined;
+  let first = 0;
+  for (const [i, a] of acts.entries()) if (a.status !== "pending") first = i + 1;
+  for (let i = first; i <= acts.length; i++) {
+    const before = acts.slice(0, i).filter((a) => a.status !== "skipped");
+    const last = before.at(-1);
+    const prevId = before.reverse().find((a) => a.placeId)?.placeId;
+    const next = acts.slice(i).find((a) => a.placeId);
+    const prev = prevId ? lookup(prevId) : undefined;
+    const after = next?.placeId ? lookup(next.placeId) : undefined;
+    if ((prevId && !prev) || (next && !after)) continue;
+    const ready = Math.max(
+      floor,
+      last ? last.start + last.duration : (day.startHour ?? startHour) * 60,
+    );
+    const travelMin = prev ? travelMinutes(prev, place, mode) : 0;
+    const onward = after ? travelMinutes(place, after, mode) : 0;
+    const start = Math.max(ready + travelMin, place.open * 60);
+    const end = start + place.duration;
+    if (start >= DAY_END || end > place.close * 60 || end > 24 * 60) continue;
+    const following = acts[i];
+    if (following && end + (following === next ? onward : 0) > following.start) continue;
+    if (next && next !== following) {
+      const prior = acts[acts.indexOf(next) - 1]!;
+      if (prior.start + prior.duration + onward > next.start) continue;
+    }
+    const detour =
+      (prev ? distanceKm(prev, place) : 0) +
+      (after ? distanceKm(place, after) : 0) -
+      (prev && after ? distanceKm(prev, after) : 0);
+    // Prefer nearby gaps over extending an already full day.
+    const score =
+      detour * 20 +
+      Math.max(0, start - ready - travelMin) * 0.2 +
+      (i === acts.length && last ? place.duration + travelMin : 0);
+    if (best && best.score <= score) continue;
+    const activities = acts.slice();
+    if (next) activities[acts.indexOf(next)] = { ...next, travelMin: onward };
+    activities.splice(i, 0, {
+      id: `${place.id}-${day.date}`,
+      kind: "place",
+      placeId: place.id,
+      start,
+      travelMin,
+      duration: place.duration,
+      status: "pending",
+    });
+    best = { day: { ...day, activities }, score, start };
+  }
+  return best;
+}
+
 export type AssistantAction =
   | { type: "late"; minutes: number }
   | { type: "replace"; activityId: string; placeId: string }
@@ -505,7 +569,6 @@ export function replanDay(
   let mode = ctx.mode;
   let delay = 0;
   const notes: string[] = [];
-  const firstPending = acts.find((a) => a.status === "pending");
 
   switch (action.type) {
     case "late":
@@ -524,20 +587,20 @@ export function replanDay(
     }
     case "add": {
       const place = ctx.lookup(action.placeId);
-      if (place) {
-        const idx = firstPending ? acts.indexOf(firstPending) + 1 : acts.length;
-        acts.splice(idx, 0, {
-          id: `${place.id}-add-${acts.length}`,
-          kind: "place",
-          placeId: place.id,
-          start: 0,
-          duration: place.duration,
-          travelMin: 0,
-          status: "pending",
-        });
-        notes.push(`Added ${place.name} after your current stop.`);
-      }
-      break;
+      const slot = place && findStopSlot(day, place, ctx.lookup, ctx.startHour, mode, ctx.nowMin);
+      if (!slot || !place)
+        return {
+          day,
+          mode,
+          notes,
+          conflicts: ["No open slot during visiting hours. Try another day."],
+        };
+      return {
+        day: slot.day,
+        mode,
+        notes: [`Added ${place.name} at ${fmtTime(slot.start)}. Your other times stay the same.`],
+        conflicts: [] as string[],
+      };
     }
     case "replace": {
       const a = acts.find((x) => x.id === action.activityId);

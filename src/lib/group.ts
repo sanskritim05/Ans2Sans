@@ -4,7 +4,7 @@
  * while additive things (members, suggestions & votes, photos, check-ins) are merged
  * so nobody's contribution is lost.
  */
-import { refreshSavedDay } from "./itinerary";
+import { findStopSlot, refreshSavedDay } from "./itinerary";
 import { savedAccommodation } from "./types";
 import type { Activity, City, Day, GroupMember, Place, Suggestion, Trip } from "./types";
 
@@ -115,7 +115,95 @@ function unionBy<T>(
   return [...m.values()];
 }
 
-export function mergeShared(base: SharedTrip, incoming: SharedTrip): SharedTrip {
+// Distinguish pure additions (including a vote with no day changes) from
+// an explicit move or removal. Never send the previous photos back as a baseline.
+export function addedStopIds(
+  previous: Pick<Trip, "days" | "startDate" | "endDate">,
+  trip: Trip,
+): string[] | undefined {
+  if (
+    previous.startDate !== trip.startDate ||
+    previous.endDate !== trip.endDate ||
+    !previous.days.length ||
+    previous.days.length !== trip.days.length
+  )
+    return;
+  const added: string[] = [];
+  for (const [i, day] of trip.days.entries()) {
+    const old = previous.days[i]!;
+    if (day.date !== old.date || day.startHour !== old.startHour) return;
+    const ids = new Set(old.activities.map((a) => a.id));
+    let index = 0;
+    for (const a of day.activities) {
+      if (!ids.has(a.id)) {
+        if (!a.placeId || a.status !== "pending") return;
+        added.push(a.id);
+      } else {
+        const was = old.activities[index++]!;
+        if (
+          a.id !== was.id ||
+          a.start !== was.start ||
+          a.duration !== was.duration ||
+          a.placeId !== was.placeId
+        )
+          return;
+      }
+    }
+    if (index !== old.activities.length) return;
+  }
+  return added;
+}
+
+// The server already accepted someone else's edits. Fit only the submitting
+// member's new places into that newer schedule rather than posting a stale day.
+export function rebaseAdditions(
+  base: SharedTrip,
+  incoming: SharedTrip,
+  addedIds: string[],
+): SharedTrip {
+  const data = new Map([...incoming.placeData, ...base.placeData].map((p) => [p.id, p]));
+  const days = [...base.days];
+  const scheduled = new Set(days.flatMap((d) => d.activities.map((a) => a.placeId)));
+  const unscheduled = unionBy(base.unscheduled, incoming.unscheduled, (u) => u.placeId);
+  const added = new Set(addedIds);
+  for (const day of incoming.days) {
+    const index = days.findIndex((d) => d.date === day.date);
+    for (const a of day.activities) {
+      if (!added.has(a.id) || !a.placeId || scheduled.has(a.placeId)) continue;
+      const p = data.get(a.placeId);
+      const slot =
+        p &&
+        index >= 0 &&
+        findStopSlot(
+          days[index]!,
+          { ...p, duration: a.duration },
+          (id) => data.get(id),
+          base.startHour,
+          base.transport,
+        );
+      if (slot) {
+        days[index] = slot.day;
+        scheduled.add(a.placeId);
+      } else if (!unscheduled.some((u) => u.placeId === a.placeId)) {
+        unscheduled.push({
+          placeId: a.placeId,
+          reason: "The group schedule changed. Try another time.",
+        });
+      }
+    }
+  }
+  return {
+    ...incoming,
+    days: mergeDays(incoming.days, days),
+    startDate: base.startDate,
+    endDate: base.endDate,
+    travelers: Math.max(base.travelers, incoming.travelers),
+    places: unionBy(base.places, incoming.places, (p) => p.placeId),
+    unscheduled: unscheduled.filter((u) => !scheduled.has(u.placeId)),
+  };
+}
+
+export function mergeShared(base: SharedTrip, incoming: SharedTrip, voter?: string): SharedTrip {
   const bg = base.group;
   const ig = incoming.group;
   const group =
@@ -128,7 +216,12 @@ export function mergeShared(base: SharedTrip, incoming: SharedTrip): SharedTrip 
             bg.suggestions,
             ig.suggestions,
             (s) => s.placeId,
-            (x, y) => ({ ...y, votes: { ...x.votes, ...y.votes } }),
+            (x, y) => ({
+              ...y,
+              votes: voter
+                ? { ...x.votes, ...(y.votes[voter] ? { [voter]: y.votes[voter] } : {}) }
+                : { ...x.votes, ...y.votes },
+            }),
           ),
         }
       : (ig ?? bg);

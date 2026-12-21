@@ -180,9 +180,9 @@ export const groupJoinFn = createServerFn({ method: "POST" })
   });
 
 export const groupPushFn = createServerFn({ method: "POST" })
-  .validator((d: { code: string; trip: SharedTrip }) => d)
+  .validator((d: { code: string; trip: SharedTrip; added?: string[] }) => d)
   .handler(async ({ data }): Promise<GroupDoc | null> => {
-    const [{ requireUser }, db, { mergeShared }] = await Promise.all([
+    const [{ requireUser }, db, { mergeShared, rebaseAdditions }] = await Promise.all([
       import("./auth"),
       import("./db"),
       import("@/lib/group"),
@@ -193,12 +193,16 @@ export const groupPushFn = createServerFn({ method: "POST" })
     if (!existing || !existing.trip.group?.members.some((m) => m.id === user.id)) return null;
     return db.update<GroupDoc>("groups", code, (cur) => {
       const doc = cur ?? existing;
+      const incoming =
+        data.added && data.trip.group?.version !== doc.version
+          ? rebaseAdditions(doc.trip, data.trip, data.added)
+          : data.trip;
       return {
         ...doc,
         version: doc.version + 1,
         updatedAt: new Date().toISOString(),
         updatedBy: user.id,
-        trip: mergeShared(doc.trip, data.trip),
+        trip: mergeShared(doc.trip, incoming, user.id),
       };
     });
   });
