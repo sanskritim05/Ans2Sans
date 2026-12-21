@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CakeSlice,
   Coffee,
@@ -43,6 +43,8 @@ function Food() {
   const [center, setCenter] = useState<Center | null>(null);
   const [query, setQuery] = useState("");
   const cities = useCitySearch(query);
+  const [accuracy, setAccuracy] = useState(0);
+  const [slow, setSlow] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
@@ -53,7 +55,8 @@ function Food() {
   const destinations = [...new Set(app.state.trips.map((t) => t.cityId))].flatMap(
     (id) => getCity(id) ?? [],
   );
-  function select(location: Center | null) {
+  function select(location: Center | null, uncertainty = 0) {
+    setAccuracy(uncertainty);
     request.current++;
     setCenter(location);
     setQuery("");
@@ -71,20 +74,35 @@ function Food() {
     if (!navigator.geolocation) return failed();
     setError("");
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (ticket !== request.current) return;
-        select({
-          lat: Number(coords.latitude.toFixed(3)),
-          lng: Number(coords.longitude.toFixed(3)),
-          city: "",
-        });
-      },
-      failed,
-      { timeout: 10000, maximumAge: 60000 },
-    );
+    try {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (ticket !== request.current) return;
+          if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude))
+            return failed();
+          select(
+            {
+              lat: Number(coords.latitude.toFixed(3)),
+              lng: Number(coords.longitude.toFixed(3)),
+              city: "",
+            },
+            coords.accuracy,
+          );
+        },
+        failed,
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    } catch {
+      failed();
+    }
   }
-  const inNYC = !!center && distanceKm(center, { lat: 40.71427, lng: -74.00597 }) < 45;
+  // The NYC restaurant directory has no New Jersey records.
+  const inNYC =
+    !!center &&
+    center.lat >= 40.46 &&
+    center.lat <= 40.95 &&
+    center.lng >= -74.3 &&
+    center.lng <= -73.66;
   const options = { staleTime: 600000, gcTime: 600000, retry: false, refetchOnWindowFocus: false };
   const osm = useQuery({
     ...options,
@@ -99,28 +117,43 @@ function Food() {
     queryFn: async ({ signal }) =>
       (await nearbyNYC(center!.lat, center!.lng, signal, radius)).map((v) => describeFood(v)),
   });
-  const backup = useQuery({
-    ...options,
-    queryKey: ["food-tiles", center],
-    enabled: !!center && osm.isError && (!inNYC || nyc.isError || nyc.data?.length === 0),
-    queryFn: async ({ signal }) =>
-      (await import("@/services/food-tiles")).tileFood(center!, signal),
-  });
-  const results = useMemo(
+  const direct = useMemo(
     () =>
       center
         ? foodMatches(
-            [...(osm.data ?? backup.data ?? []), ...(inNYC ? (nyc.data ?? []) : [])],
+            [...(osm.data ?? []), ...(inNYC ? (nyc.data ?? []) : [])],
             center,
             choice,
             wanted,
             radius,
           )
         : [],
-    [osm.data, backup.data, nyc.data, inNYC, center, choice, wanted, radius],
+    [osm.data, nyc.data, inNYC, center, choice, wanted, radius],
   );
-  const loading = osm.isFetching || nyc.isFetching || backup.isFetching;
-  const failed = osm.isError && !results.length;
+  const pending = osm.isFetching || (inNYC && nyc.isFetching);
+  useEffect(() => {
+    setSlow(false);
+    if (!center || !pending) return;
+    const timer = setTimeout(() => setSlow(true), 1500);
+    return () => clearTimeout(timer);
+  }, [center, radius, pending]);
+  // A successful response can be empty or contain only out-of-range
+  // listings. Check usable matches before deciding to skip the fallback.
+  const backup = useQuery({
+    ...options,
+    queryKey: ["food-tiles", center, radius],
+    enabled: !!center && !direct.length && (!pending || slow),
+    queryFn: async ({ signal }) =>
+      (await import("@/services/food-tiles")).tileFood(center!, signal, radius),
+  });
+  const useTiles = !!center && !direct.length && !!backup.data;
+  const results = useMemo(
+    () =>
+      center && useTiles ? foodMatches(backup.data ?? [], center, choice, wanted, radius) : direct,
+    [direct, center, useTiles, backup.data, choice, wanted, radius],
+  );
+  const loading = pending || backup.isFetching;
+  const failed = backup.isError && !results.length;
   function save(v: Venue) {
     if (app.isSaved(v.id)) {
       app.toggleSave(v.id, "restaurant");
@@ -210,6 +243,32 @@ function Food() {
                 </option>
               ))}
             </select>
+            {!center.city && (
+              <div className="flex w-full flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                <a
+                  className="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={`https://www.google.com/maps/search/?api=1&query=${center.lat},${center.lng}`}
+                >
+                  Check location on map
+                </a>
+                <button
+                  className="font-bold text-primary-strong underline"
+                  disabled={locating}
+                  onClick={locate}
+                >
+                  {locating ? "Locating…" : "Refresh location"}
+                </button>
+                {accuracy > 400 && (
+                  <p role="status">
+                    Your device’s location may be off by about {fmtMiles(accuracy / 1000)}. Enable
+                    precise location or choose a city.
+                  </p>
+                )}
+                {error && <p role="alert">Couldn’t refresh. Still showing your last location.</p>}
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3 border-t pt-4">
@@ -290,8 +349,8 @@ function Food() {
                     : "No listed vibe matches. Showing the closest options instead."
                   : "Closest first · Straight-line distances"
                 : failed
-                  ? "Some listings couldn’t load. Try again or check Maps."
-                  : "No matches here. Try a larger radius or another craving."}
+                  ? "We have your search area, but the restaurant services didn’t respond."
+                  : `No matching listings within ${radius} mi.`}
             {failed && !loading && (
               <button
                 className="ml-2 font-bold underline"
@@ -305,6 +364,32 @@ function Food() {
               </button>
             )}
           </div>
+          {!loading && !results.length && (
+            <div className="my-3 flex flex-wrap gap-2">
+              {radius < 2 && (
+                <button
+                  className={pillButton({ size: "sm" })}
+                  onClick={() => {
+                    setRadius(2);
+                    setLimit(8);
+                  }}
+                >
+                  Search within 2 mi
+                </button>
+              )}
+              {choice && (
+                <button
+                  className={pillButton({ variant: "outline", size: "sm" })}
+                  onClick={() => {
+                    setChoice(null);
+                    setLimit(8);
+                  }}
+                >
+                  Show all food nearby
+                </button>
+              )}
+            </div>
+          )}
           <ul className="grid gap-3 sm:grid-cols-2">
             {results.slice(0, limit).map(({ venue: v, km, matches }) => (
               <li key={v.id} className="flex flex-col rounded-3xl bg-card p-5 shadow-soft">
@@ -358,7 +443,7 @@ function Food() {
               <a className="underline" href="https://www.openstreetmap.org/copyright">
                 © OpenStreetMap contributors
               </a>
-              {backup.data && !osm.data && (
+              {useTiles && (
                 <>
                   {" "}
                   ·{" "}

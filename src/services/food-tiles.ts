@@ -3,20 +3,40 @@ import Pbf from "pbf";
 import { describeFood, type Center, type FoodSpot } from "./food";
 import { timeoutSignal } from "./http";
 
-// Individual points of interest appear at zoom 14. Limit the fallback to the
-// closest four tiles to avoid downloading a whole city's geometry on mobile.
-export async function tileFood(center: Center, signal: AbortSignal) {
+// OpenFreeMap includes individual restaurants at zoom 14. Search outward
+// from the location instead of rounding to a fixed group of four tiles.
+const z = 14,
+  n = 2 ** z;
+export function nearbyTiles(center: Center, radius: number) {
+  const lat = Math.max(-85.0511, Math.min(85.0511, center.lat));
+  const col = (n * (center.lng + 180)) / 360;
+  const row = (n * (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI)) / 2;
+  const tileMiles = (24901.46 * Math.cos((lat * Math.PI) / 180)) / n;
+  const reach = radius / tileMiles;
+  const cells = [];
+  for (let x = Math.floor(col - reach); x <= Math.floor(col + reach); x++) {
+    for (
+      let y = Math.max(0, Math.floor(row - reach));
+      y <= Math.min(n - 1, Math.floor(row + reach));
+      y++
+    ) {
+      const dx = Math.abs(x + 0.5 - col),
+        dy = Math.abs(y + 0.5 - row);
+      if (Math.hypot(Math.max(0, dx - 0.5), Math.max(0, dy - 0.5)) <= reach)
+        cells.push({ x: (x + n) % n, y, distance: Math.hypot(dx, dy) });
+    }
+  }
+  // Bound downloads near the poles, where the map projection makes tiles tiny.
+  return cells.sort((a, b) => a.distance - b.distance).slice(0, 24);
+}
+
+export async function tileFood(center: Center, signal: AbortSignal, radius = 1) {
   const timeout = timeoutSignal(12000, signal);
   const meta = await fetch("https://tiles.openfreemap.org/planet", { signal: timeout });
   if (!meta.ok) throw Error("Map data unavailable");
   const template: string = (await meta.json()).tiles[0];
   if (!template.startsWith("https://tiles.openfreemap.org/planet/"))
     throw Error("Unknown tile source");
-  const z = 14,
-    n = 2 ** z;
-  const lat = Math.max(-85.0511, Math.min(85.0511, center.lat));
-  const col = Math.round((n * (center.lng + 180)) / 360);
-  const row = Math.round((n * (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI)) / 2);
   async function read(x: number, y: number) {
     const url = template
       .replace("{z}", String(z))
@@ -59,11 +79,18 @@ export async function tileFood(center: Center, signal: AbortSignal) {
     }
     return spots;
   }
-  const tiles = await Promise.allSettled(
-    [col - 1, col].flatMap((x) =>
-      [row - 1, row].filter((y) => y >= 0 && y < n).map((y) => read((x + n) % n, y)),
-    ),
-  );
-  if (tiles.every((t) => t.status === "rejected")) throw Error("Nearby map tiles unavailable");
-  return tiles.flatMap((t) => (t.status === "fulfilled" ? t.value : []));
+  const cells = nearbyTiles(center, radius);
+  const spots: FoodSpot[] = [];
+  let successes = 0;
+  // Keep usable results when one tile is missing or slow.
+  for (let i = 0; i < cells.length && !timeout.aborted; i += 4) {
+    const batch = await Promise.allSettled(cells.slice(i, i + 4).map(({ x, y }) => read(x, y)));
+    for (const result of batch)
+      if (result.status === "fulfilled") {
+        successes++;
+        spots.push(...result.value);
+      }
+  }
+  if (!successes) throw Error("Nearby map tiles unavailable");
+  return spots;
 }
