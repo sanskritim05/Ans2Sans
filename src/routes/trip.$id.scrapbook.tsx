@@ -1,7 +1,7 @@
 import { BookTools, Decorations } from "@/components/app/BookDecor";
 import { template, templateNames } from "@/lib/book-design";
 import type { BookDesign, BookPiece } from "@/lib/types";
-import { hasPhoto } from "@/lib/checkins";
+import { hasPhoto, testPhotos } from "@/lib/checkins";
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -78,15 +78,29 @@ type PageDef = {
 function ScrapbookPage() {
   const { id } = Route.useParams();
   const { getTrip, updateTrip, today } = useApp();
-  const trip = getTrip(id);
+  const saved = getTrip(id);
+  const tests = saved ? testPhotos(saved, today) : [];
+  const testing = tests.length > 0;
+  const trip =
+    testing && saved ? { ...saved, photos: tests, scrapbook: saved.testScrapbook ?? null } : saved;
+  const updateBook = (edit: (t: Trip) => Trip) =>
+    updateTrip(id, (t) => {
+      if (!testing) return edit(t);
+      const preview = edit({
+        ...t,
+        photos: testPhotos(t, today),
+        scrapbook: t.testScrapbook ?? null,
+      });
+      return { ...t, testScrapbook: preview.scrapbook };
+    });
   const [pageIdx, setPageIdx] = useState(0);
   const [selected, select] = useState("");
   const [editing, setEditing] = useState(false);
-  const released = trip ? isScrapbookReleased(trip, today) : false;
+  const released = testing || (!!trip && isScrapbookReleased(trip, today));
 
   useEffect(() => {
     if (trip && released && !trip.scrapbook)
-      updateTrip(id, (t) => ({ ...t, scrapbook: assembleScrapbook(t) }));
+      updateBook((t) => ({ ...t, scrapbook: assembleScrapbook(t) }));
   }, [released, trip?.scrapbook]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!trip)
@@ -116,7 +130,7 @@ function ScrapbookPage() {
   const sb = trip.scrapbook ?? assembleScrapbook(trip);
   const theme = THEMES[sb.theme];
   const set = (patch: Partial<Scrapbook>) =>
-    updateTrip(id, (t) => ({
+    updateBook((t) => ({
       ...t,
       scrapbook: { ...(t.scrapbook ?? assembleScrapbook(t)), ...patch },
     }));
@@ -140,7 +154,7 @@ function ScrapbookPage() {
       ? { frame: "plain" as const, pieces: [] }
       : template(templateNames[pages.indexOf(pg) % templateNames.length]!, pg.kind === "cover"));
   const editPage = (fn: (d: BookDesign) => BookDesign) =>
-    updateTrip(id, (t) => {
+    updateBook((t) => {
       const book = t.scrapbook ?? assembleScrapbook(t);
       const designs = book.designs ?? {};
       return {
@@ -286,7 +300,7 @@ function ScrapbookPage() {
     <Page wide>
       <div className="no-print">
         <PageHeader
-          title="Digital Scrapbook"
+          title={testing ? "Scrapbook preview" : "Digital Scrapbook"}
           subtitle={`${city?.name} · ${ordered.length} photos`}
           action={
             <button
@@ -299,6 +313,12 @@ function ScrapbookPage() {
           }
         />
       </div>
+      {testing && (
+        <p className="mb-4 rounded-2xl bg-secondary p-3 text-sm">
+          Private test photos and edits stay separate from your real scrapbook. Each photo leaves
+          this preview on its planned day.
+        </p>
+      )}
       <div className={cn("no-print", editing && "lg:grid lg:grid-cols-2 lg:items-start lg:gap-5")}>
         <div className={cn("min-w-0", editing && "lg:sticky lg:top-6")}>
           {renderPage(page, true)}
@@ -366,13 +386,15 @@ function ScrapbookPage() {
           <Download className="h-4 w-4" />
           Download
         </button>
-        <button
-          onClick={() => void share()}
-          className={pillButton({ size: "lg", className: "flex-1" })}
-        >
-          <Share2 className="h-4 w-4" />
-          Share
-        </button>
+        {!testing && (
+          <button
+            onClick={() => void share()}
+            className={pillButton({ size: "lg", className: "flex-1" })}
+          >
+            <Share2 className="h-4 w-4" />
+            Share
+          </button>
+        )}
       </div>
 
       {editing && (

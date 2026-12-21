@@ -6,15 +6,35 @@ export function hasPhoto(trip: Pick<Trip, "photos">, activity: Activity) {
   );
 }
 
-export function missingPhotos(trip: Trip, today: string) {
+export function missingPhotos(trip: Trip) {
   if (trip.status !== "planned") return [];
   return trip.days.flatMap((d, day) =>
-    d.date > today
-      ? []
-      : d.activities.flatMap((a) =>
-          a.kind === "place" && a.placeId && !hasPhoto(trip, a) ? [{ day, activity: a }] : [],
-        ),
+    d.activities.flatMap((a) =>
+      a.kind === "place" && a.placeId && !hasPhoto(trip, a) ? [{ day, activity: a }] : [],
+    ),
   );
+}
+
+export function testPhotos(trip: Trip, today: string) {
+  return (trip.testPhotos ?? []).filter((photo) => {
+    const day = trip.days[photo.day];
+    return (
+      day &&
+      day.date > today &&
+      day.activities.some((a) => a.id === photo.activityId && a.placeId === photo.placeId)
+    );
+  });
+}
+
+export function recordTestPhoto(trip: Trip, photo: Photo): Trip {
+  const photos = trip.testPhotos ?? [];
+  const existing = photos.find((p) => p.activityId === photo.activityId);
+  return {
+    ...trip,
+    testPhotos: existing
+      ? photos.map((p) => (p === existing ? { ...photo, id: p.id } : p))
+      : [...photos, photo],
+  };
 }
 
 export function recordVisit(trip: Trip, photo: Photo): Trip {

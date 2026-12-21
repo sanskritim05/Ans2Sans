@@ -1,5 +1,5 @@
 import { uploadPhotoFn } from "@/server/fns";
-import { hasPhoto, recordVisit } from "@/lib/checkins";
+import { hasPhoto, recordTestPhoto, recordVisit } from "@/lib/checkins";
 import { layoutDay } from "@/lib/itinerary";
 import { useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -50,8 +50,9 @@ function CheckIn() {
   if (!trip) return null;
   const di = chosenDay ?? tripDayIndex(trip, today);
   const day = trip.days[di];
+  const testing = !!day && day.date > today;
   const current =
-    trip.status === "planned" && day && day.date <= today
+    trip.status === "planned" && day
       ? day.activities.find(
           (a) =>
             a.kind === "place" &&
@@ -120,8 +121,8 @@ function CheckIn() {
         createdAt: new Date().toISOString(),
         ...(state.user ? { by: state.user.name } : {}),
       };
-      updateTrip(id, (t) => recordVisit(t, photo));
-      nudgeTaste(tasteKeys(place), 0.5);
+      updateTrip(id, (t) => (testing ? recordTestPhoto(t, photo) : recordVisit(t, photo)));
+      if (!testing) nudgeTaste(tasteKeys(place), 0.5);
       setDone({ kind: "photo", src: preview, placeName: place.name });
       setPreview(null);
       setCaption("");
@@ -175,7 +176,7 @@ function CheckIn() {
             <CheckCircle2 className="h-8 w-8" />
           </div>
           <h1 className="mt-3 text-3xl font-semibold">
-            {done.kind === "photo" ? "Checked in!" : "Stop skipped"}
+            {testing ? "Test photo saved" : done.kind === "photo" ? "Checked in!" : "Stop skipped"}
           </h1>
           <p className="text-muted-foreground">
             {done.placeName} · {prog.done} of {prog.total} places visited
@@ -189,13 +190,23 @@ function CheckIn() {
               />
               <figcaption className="mt-2 flex items-center justify-center gap-1 font-script text-lg text-muted-foreground">
                 <Lock className="h-3.5 w-3.5" />
-                {isCapsuleUnlocked(trip, today)
-                  ? "Added to your time capsule"
-                  : "Sealed in your time capsule"}
+                {testing
+                  ? "Private scrapbook preview"
+                  : isCapsuleUnlocked(trip, today)
+                    ? "Added to your time capsule"
+                    : "Sealed in your time capsule"}
               </figcaption>
             </figure>
           )}
-          {from ? (
+          {testing ? (
+            <Link
+              to="/trip/$id/scrapbook"
+              params={{ id }}
+              className={pillButton({ className: "mt-5 w-full" })}
+            >
+              Preview scrapbook
+            </Link>
+          ) : from ? (
             <Link to="/memories" className={pillButton({ className: "mt-5 w-full" })}>
               View Memories
             </Link>
@@ -229,7 +240,7 @@ function CheckIn() {
               That's everything for today
             </p>
           )}
-          {from !== "memories" && (
+          {(testing || from !== "memories") && (
             <Link
               {...back}
               className={pillButton({ variant: "outline", size: "lg", className: "mt-4 w-full" })}
@@ -248,11 +259,14 @@ function CheckIn() {
       ) : (
         <>
           <p className="mt-6 text-xs font-extrabold uppercase tracking-wider text-sea">
-            Photo check-in
+            {testing ? "Test photo" : "Photo check-in"}
           </p>
           <h1 className="text-3xl font-semibold leading-tight">{place.name}</h1>
           <p className="text-sm text-muted-foreground">
-            Day {di + 1} · Take or upload a photo to mark this place visited.
+            Day {di + 1} ·{" "}
+            {testing
+              ? "Try the camera or upload an image. This won’t mark the stop visited."
+              : "Take or upload a photo to mark this place visited."}
           </p>
           <div className="mt-5 overflow-hidden rounded-[2rem] bg-secondary">
             {preview ? (
@@ -325,11 +339,11 @@ function CheckIn() {
                 className={pillButton({ size: "lg", className: "mt-3 w-full" })}
               >
                 <CheckCircle2 className="h-5 w-5" />
-                {busy ? "Saving photo…" : "Save Check-In"}
+                {busy ? "Saving photo…" : testing ? "Save test photo" : "Save Check-In"}
               </button>
             </>
           )}
-          {!from && (
+          {!testing && !from && (
             <button
               disabled={busy}
               onClick={skip}
@@ -340,8 +354,10 @@ function CheckIn() {
             </button>
           )}
           <p className="mt-2 text-center text-xs text-muted-foreground">
-            Your photo goes into Memories and your trip scrapbook.
-            {trip.group?.shared && " Members of this group trip can see your photo."}
+            {testing
+              ? "Only you can see this preview. Saving replaces any previous test photo for this stop."
+              : "Your photo goes into Memories and your trip scrapbook."}
+            {!testing && trip.group?.shared && " Members of this group trip can see your photo."}
           </p>
         </>
       )}

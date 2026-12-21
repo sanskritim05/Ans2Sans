@@ -242,6 +242,9 @@ export type Trip = {
   days: Day[];
   unscheduled: { placeId: string; reason: string }[];
   photos: Photo[];
+  // Personal test data stays outside the shared trip and real check-ins.
+  testPhotos?: Photo[];
+  testScrapbook?: Scrapbook | null;
   expenses: Expense[];
   scrapbook: Scrapbook | null;
   group: Group | null;

@@ -1550,3 +1550,65 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     compress.mockRestore();
   }
 });
+
+it("previews a future stop photo without checking in or changing the real scrapbook", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0];
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const trip = state.trips[0];
+  trip.status = "planned";
+  trip.confirmed = true;
+  trip.startDate = trip.endDate = trip.days[0].date = "2099-12-28";
+  state.places.square = {
+    id: "square",
+    cityId: trip.cityId,
+    name: "Times Square",
+    category: "Landmark",
+    image: "place.jpg",
+    description: "Test",
+    tags: [],
+    lat: 40.76,
+    lng: -73.98,
+  };
+  trip.days[0].activities = [
+    {
+      id: "stop",
+      kind: "place",
+      placeId: "square",
+      start: 600,
+      duration: 60,
+      travelMin: 0,
+      status: "pending",
+    },
+  ];
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  const services = await import("@/services");
+  const compress = vi
+    .spyOn(services, "compressImage")
+    .mockResolvedValue("data:image/jpeg;base64,/9j/test");
+  try {
+    visit("/trip/ny-trip/itinerary?day=0");
+    fireEvent.click(await screen.findByRole("link", { name: "Add photo for Times Square" }));
+    fireEvent.change(await screen.findByLabelText("Upload photo"), {
+      target: { files: [new File(["test"], "test.jpg", { type: "image/jpeg" })] },
+    });
+    fireEvent.change(await screen.findByLabelText("Caption"), {
+      target: { value: "December preview" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save test photo" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Preview scrapbook" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    expect(screen.getAllByText("December preview").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Customize" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mixtape" }));
+    expect(read().testScrapbook.designs["day0-0"].frame).toBe("film");
+    expect(read().scrapbook).toBeNull();
+    expect(read().testPhotos).toHaveLength(1);
+    expect(read().photos).toHaveLength(0);
+    expect(read().days[0].activities[0].status).toBe("pending");
+    const { testPhotos } = await import("@/lib/checkins");
+    expect(testPhotos(read(), "2099-12-28")).toEqual([]);
+  } finally {
+    compress.mockRestore();
+  }
+});

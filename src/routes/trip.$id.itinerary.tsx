@@ -509,7 +509,7 @@ function Itinerary() {
                   priorityIds={priorityIds}
                   editable
                   placeNotes={trip.placeNotes}
-                  {...(trip.status === "planned" && day.date <= today
+                  {...(trip.status === "planned"
                     ? {
                         photoAction: (a: Activity) =>
                           hasPhoto(trip, a) ? (
@@ -533,7 +533,7 @@ function Itinerary() {
                               aria-label={`Add photo for ${getPlace(a.placeId)?.name}`}
                             >
                               <Camera className="size-4" />
-                              Add photo
+                              {day.date > today ? "Add test photo" : "Add photo"}
                             </Link>
                           ),
                       }
