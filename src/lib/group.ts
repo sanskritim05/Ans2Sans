@@ -158,7 +158,12 @@ export function applyShared(local: Trip | undefined, shared: SharedTrip, version
     ...base,
     ...plan,
     days: plan.days.map((day) =>
-      refreshSavedDay(day, (id) => shared.placeData.find((p) => p.id === id), plan.transport),
+      refreshSavedDay(
+        day,
+        (id) => shared.placeData.find((p) => p.id === id),
+        plan.transport,
+        plan.startHour,
+      ),
     ),
     accommodation: savedAccommodation(plan.accommodation),
     group: plan.group ? { ...plan.group, shared: true, version } : null,

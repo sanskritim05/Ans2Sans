@@ -106,7 +106,7 @@ function stripSamples(s: AppState): AppState {
       ...t,
       accommodation: savedAccommodation(t.accommodation),
       days: t.days.map((day) =>
-        refreshSavedDay(day, (id) => rest.places?.[id] ?? getPlace(id), t.transport),
+        refreshSavedDay(day, (id) => rest.places?.[id] ?? getPlace(id), t.transport, t.startHour),
       ),
     })),
     bucket: rest.bucket

@@ -61,13 +61,13 @@ it("keeps dinner at 6:30 PM or later on relayout and assistant rearrange", () =>
   );
   expect(next.day.activities.map((a) => a.meal)).toEqual(day.activities.map((a) => a.meal));
 });
-it("only adds lunch and dinner when there are no selected food stops", () => {
+it("keeps long days free of automatic meals when no food stops are selected", () => {
   expect(
     spaceMeals({ date, activities: sights.slice(0, 1) }, ctx).activities.map((a) => a.id),
   ).toEqual(["morning"]);
   expect(spaceMeals({ date, activities: [] }, ctx).activities).toEqual([]);
   const plan = spaceMeals({ date, activities: sights }, ctx);
-  expect(plan.activities.filter((a) => a.meal).map((a) => a.meal)).toEqual(["lunch", "dinner"]);
+  expect(plan.activities.map((a) => a.id)).toEqual(sights.map((a) => a.id));
 });
 it("keeps excess restaurant picks available instead of stacking meals", () => {
   const selected = [...sights, lunch, dinner, stop("Second dinner", 45, true, 18, 22)].map((a) => ({
@@ -175,4 +175,45 @@ it("shortens an existing zigzag around a completed stop without moving it", () =
     "route-2",
     "route-3",
   ]);
+});
+
+it("removes saved lunch and dinner placeholders while keeping manual breaks and selected restaurants", () => {
+  const manual: Activity = { ...oldLunch, id: "meal-x1", label: "Café break", duration: 45 };
+  const saved = {
+    date,
+    activities: [
+      oldLunch,
+      sights[0]!,
+      manual,
+      { ...oldLunch, id: "auto", meal: "dinner" as const, label: "Dinner", start: 1110 },
+      { ...dinner, meal: "dinner" as const, start: 1260 },
+    ],
+  };
+  const updated = refreshSavedDay(saved, ctx.lookup, ctx.mode, 9);
+  expect(updated.activities.map((a) => [a.id, a.start])).toEqual([
+    ["morning", 540],
+    ["meal-x1", 660],
+    ["Pizza", 1110],
+  ]);
+});
+
+it("uses the noon hour for a visit that would otherwise miss closing", () => {
+  const selected = [stop("Gallery", 180), stop("Lookout", 40, false, 12, 13)].map((a) => ({
+    placeId: a.id,
+    source: "must" as const,
+    priority: true,
+  }));
+  const plan = generateItinerary({
+    ...ctx,
+    startHour: 9,
+    startDate: date,
+    endDate: date,
+    selected,
+    pace: "balanced",
+  });
+  expect(plan.days[0]!.activities.map((a) => [a.placeId, a.start])).toEqual([
+    ["Gallery", 540],
+    ["Lookout", 725],
+  ]);
+  expect(plan.unscheduled).toEqual([]);
 });
