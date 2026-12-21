@@ -76,7 +76,14 @@ export function weekday(iso: string) {
   return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(toUTC(iso)).getUTCDay()];
 }
 
+export function fmtLocalTime(iso: string) {
+  const [date, time] = iso.split("T");
+  const [hour, minute] = time!.split(":");
+  return `${date} · ${fmtTime(Number(hour) * 60 + Number(minute))}`;
+}
+
 export function fmtTime(min: number) {
+  min = Math.round(min);
   const h = Math.floor(min / 60) % 24;
   const m = Math.round(min % 60);
   const ap = h >= 12 ? "PM" : "AM";

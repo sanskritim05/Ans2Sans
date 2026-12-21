@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { getPlace } from "@/data/registry";
 import { crowdAt, crowdLabel } from "@/lib/crowds";
-import { isIndoor, mealLabels } from "@/lib/itinerary";
+import { isIndoor, mealLabels, mealStart } from "@/lib/itinerary";
 import { fmtDuration, fmtHours, fmtTime } from "@/lib/dates";
 import type { Activity, Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,7 @@ export const modeLabel: Record<Mode, string> = { walk: "walk", transit: "transit
 
 export function Timeline({
   activities,
+  startMin,
   mode,
   priorityIds,
   editable,
@@ -41,6 +42,7 @@ export function Timeline({
   rainy,
 }: {
   activities: Activity[];
+  startMin?: number;
   mode: Mode;
   priorityIds: Set<string>;
   editable?: boolean;
@@ -59,7 +61,22 @@ export function Timeline({
     <ol className="relative space-y-3 before:absolute before:bottom-6 before:left-[27px] before:top-6 before:w-0.5 before:bg-border">
       {activities.map((a, i) => {
         const place = getPlace(a.placeId);
-        const next = activities[i + 1];
+        const previous = activities
+          .slice(0, i)
+          .reverse()
+          .find((x) => x.status !== "skipped");
+        const ready = previous ? previous.start + previous.duration : (startMin ?? a.start);
+        const gap = a.start - ready - a.travelMin;
+        const reason =
+          place && a.start === place.open * 60
+            ? `opens at ${fmtTime(a.start)}`
+            : a.meal && a.start === mealStart[a.meal]
+              ? `${a.meal} starts at ${fmtTime(a.start)}`
+              : a.meal
+                ? "between meals"
+                : "before this stop";
+        const end = a.start + a.duration;
+        const departure = fmtTime(end) + (end >= 1440 ? " next day" : "");
         return (
           <li
             key={a.id}
@@ -93,6 +110,22 @@ export function Timeline({
               setOverId(null);
             }}
           >
+            {a.status === "pending" && (a.travelMin > 0 || gap > 0) && (
+              <div className="mb-2 ml-[68px] flex flex-wrap gap-x-3 gap-y-1 text-xs font-bold text-muted-foreground">
+                {gap > 0 && (
+                  <span className="rounded-lg bg-butter px-2 py-1 text-foreground">
+                    {fmtDuration(gap)} free · {reason}
+                  </span>
+                )}
+                {a.travelMin > 0 && (
+                  <span className="flex items-center gap-1">
+                    <ModeIcon className="size-3.5" />
+                    Depart {fmtTime(a.start - a.travelMin)} · ~{fmtDuration(a.travelMin)}{" "}
+                    {modeLabel[mode]}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="flex gap-3">
               <div
                 className={cn(
@@ -108,20 +141,24 @@ export function Timeline({
                   <Check className="h-5 w-5" />
                 ) : a.status === "skipped" ? (
                   <SkipForward className="h-4 w-4" />
+                ) : a.kind === "meal" ? (
+                  <Utensils className="size-5 text-sea" />
                 ) : (
-                  fmtTime(a.start)
-                    .replace(" ", "\n")
-                    .split("\n")
-                    .map((s) => <span key={s}>{s}</span>)
+                  <span className="text-base">
+                    {
+                      activities
+                        .slice(0, i + 1)
+                        .filter((x) => x.kind === "place" && x.status !== "skipped").length
+                    }
+                  </span>
                 )}
               </div>
               {a.kind === "meal" ? (
-                <div className="flex flex-1 items-center gap-3 rounded-3xl bg-secondary p-3">
-                  <Utensils className="h-5 w-5 text-sea" />
+                <div className="flex flex-1 flex-wrap items-center gap-3 rounded-3xl bg-secondary p-3">
                   <div className="flex-1">
                     <p className="font-bold">{a.label ?? "Meal break"}</p>
                     <p className="text-xs text-muted-foreground">
-                      {fmtTime(a.start)} · {fmtDuration(a.duration)} · find something nearby
+                      {fmtTime(a.start)} – {departure} · {fmtDuration(a.duration)}
                     </p>
                   </div>
                   {editable && (
@@ -168,6 +205,12 @@ export function Timeline({
                         )}
                       </div>
                       <p className="mt-1 font-bold leading-tight">{place.name}</p>
+                      {a.status !== "skipped" && (
+                        <p className="mt-1 flex flex-wrap gap-x-3 text-xs font-bold text-primary-strong">
+                          <span>Arrive {fmtTime(a.start)}</span>
+                          <span>Leave {departure}</span>
+                        </p>
+                      )}
                       <p className="line-clamp-2 text-xs text-muted-foreground">
                         {place.film
                           ? `${place.film.title} · ${place.film.scene}`
@@ -176,13 +219,13 @@ export function Timeline({
                       <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] font-bold text-muted-foreground">
                         <span className="flex items-center gap-0.5">
                           <Clock className="h-3 w-3" />
-                          {fmtTime(a.start)} · {fmtDuration(a.duration)}
+                          {fmtDuration(a.duration)} visit
                         </span>
                         <span className="flex items-center gap-0.5">
                           <Wallet className="h-3 w-3" />
                           {place.cost ? `~${money(place.cost)}` : "Free"}
                         </span>
-                        <span>{fmtHours(place.open, place.close)}</span>
+                        <span>Typical hours · {fmtHours(place.open, place.close)}</span>
                       </div>
                       {date &&
                         a.status === "pending" &&
@@ -230,12 +273,6 @@ export function Timeline({
                 </article>
               ) : null}
             </div>
-            {next && next.travelMin > 0 && (
-              <p className="ml-[68px] mt-2 flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
-                <ModeIcon className="h-3.5 w-3.5" />~{next.travelMin} min {modeLabel[mode]} to next
-                stop
-              </p>
-            )}
           </li>
         );
       })}

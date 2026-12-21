@@ -1,5 +1,5 @@
 import { crowdAt } from "./crowds";
-import { addDays, tripLength } from "./dates";
+import { addDays, tripLength, fmtTime } from "./dates";
 import type { Activity, Day, Mode, Pace, Place, TripPlace } from "./types";
 
 export const PACE_CAPACITY: Record<Pace, number> = {
@@ -12,7 +12,7 @@ const LUNCH_AFTER = 12 * 60;
 const LUNCH_MIN = 60;
 type Meal = NonNullable<Activity["meal"]>;
 export const mealLabels = { lunch: "Lunch break", snack: "Coffee or snack", dinner: "Dinner" };
-const mealStart = { lunch: 11 * 60 + 45, snack: 15 * 60, dinner: 18 * 60 + 30 };
+export const mealStart = { lunch: 11 * 60 + 45, snack: 0, dinner: 18 * 60 + 30 };
 const mealLatest = { lunch: 14 * 60, snack: 16 * 60 + 30, dinner: 21 * 60 };
 
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
@@ -53,9 +53,10 @@ export function layoutDay(
   const conflicts: string[] = [];
   const out = acts.map((a) => {
     const place = lookup(a.placeId ?? "");
-    if (a.status !== "pending") {
+    if (a.status === "skipped") return { ...a, travelMin: 0, conflict: null };
+    if (a.status === "done") {
       t = Math.max(t, a.start + a.duration);
-      if (a.meal && a.status === "done") nextMeal = t + 90;
+      if (a.meal) nextMeal = t + 90;
       if (place) prev = place;
       return { ...a };
     }
@@ -66,13 +67,13 @@ export function layoutDay(
     if (place) {
       start = Math.max(start, place.open * 60);
       if (start + a.duration > place.close * 60) {
-        conflict = `${place.name} closes at ${place.close}:00, so this visit runs past closing.`;
+        conflict = `${place.name} closes at ${fmtTime(place.close * 60)}, so this visit runs past closing.`;
         conflicts.push(conflict);
       }
       prev = place;
     }
-    if (start > 23 * 60) {
-      conflict = conflict ?? "Runs very late in the day.";
+    if (start > 23 * 60 && !conflict) {
+      conflict = "Runs very late in the day.";
       conflicts.push(conflict);
     }
     t = start + a.duration;
@@ -80,6 +81,41 @@ export function layoutDay(
     return { ...a, start, travelMin: travel, conflict };
   });
   return { activities: out, conflicts };
+}
+
+/** Repair schedules saved under the former 3 PM coffee rule without reordering visits. */
+export function refreshCoffeeTime(day: Day, lookup: Lookup, mode: Mode) {
+  const acts = day.activities;
+  const index = acts.findIndex((a) => a.meal === "snack" && a.start === 900);
+  if (index < 1 || acts.some((a) => a.status !== "pending" || (a.placeId && !lookup(a.placeId))))
+    return day;
+  const updated = layoutDay(acts, lookup, acts[0]!.start, mode).activities;
+  if (
+    updated[index]!.start >= 900 ||
+    acts.slice(0, index).some((a, i) => a.start !== updated[i]!.start)
+  )
+    return day;
+  return { ...day, activities: updated };
+}
+
+/** Apply a trip-wide transport change without shifting the start of an active day backwards. */
+export function changeDayMode(day: Day, lookup: Lookup, hour: number, mode: Mode): Day {
+  const first = day.activities.find((a) => a.status === "pending");
+  if (!first) return day;
+  const floor = day.activities.some((a) => a.status !== "pending")
+    ? first.start - first.travelMin
+    : 0;
+  return {
+    ...day,
+    activities: layoutDay(day.activities, lookup, (day.startHour ?? hour) * 60, mode, floor)
+      .activities,
+  };
+}
+
+export function daySpan(activities: Activity[]) {
+  const stops = activities.filter((a) => a.status !== "skipped");
+  if (!stops.length) return 0;
+  return Math.max(...stops.map((a) => a.start + a.duration)) - stops[0]!.start;
 }
 
 export type GenerateInput = {
@@ -441,7 +477,9 @@ export function replanDay(
     case "rearrange": {
       const fixed = acts.filter((a) => a.status !== "pending");
       const pending = acts.filter((a) => a.status === "pending" && a.kind === "place" && !a.meal);
-      let cur = ctx.lookup([...fixed].reverse().find((a) => a.placeId)?.placeId ?? "");
+      let cur = ctx.lookup(
+        [...fixed].reverse().find((a) => a.status === "done" && a.placeId)?.placeId ?? "",
+      );
       const ordered: Activity[] = [];
       const left = [...pending];
       while (left.length) {

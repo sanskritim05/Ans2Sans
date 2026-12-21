@@ -1,3 +1,4 @@
+import { refreshCoffeeTime } from "./itinerary";
 import {
   createContext,
   useContext,
@@ -104,6 +105,7 @@ function stripSamples(s: AppState): AppState {
     trips: trips.map(({ demo: _d, ...t }: Trip & Legacy) => ({
       ...t,
       accommodation: savedAccommodation(t.accommodation),
+      days: t.days.map((day) => refreshCoffeeTime(day, (id) => rest.places?.[id], t.transport)),
     })),
     bucket: rest.bucket
       .filter((b) => !(b as Legacy).demo)

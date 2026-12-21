@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Expand, Map as MapIcon, Navigation } from "lucide-react";
@@ -89,7 +90,7 @@ function DayRoute({ day, index, tripId, transport }: Props) {
         {isFetching
           ? " · Loading route…"
           : data?.legs.length
-            ? ` · ${fmtDuration(data.legs.reduce((sum, l) => sum + l.minutes, 0))} between stops${estimated ? " (estimated, dashed line)" : ""}`
+            ? ` · ${fmtDuration(data.legs.reduce((sum, l) => sum + l.minutes, 0))} between stops · ${fmtMiles(data.legs.reduce((sum, l) => sum + l.km, 0))}${estimated ? " (estimated, dashed line)" : ""}`
             : ""}{" "}
         · Tap a pin or choose a destination.
       </p>
@@ -102,7 +103,7 @@ function DayRoute({ day, index, tripId, transport }: Props) {
         >
           {stops.map((s) => (
             <option key={s.act.id} value={s.place.id}>
-              {s.n}. {s.place.name} · {fmtTime(s.act.start)}
+              {s.n}. {s.place.name} · Arrive {fmtTime(s.act.start)}
               {s.status === "done" ? " · Visited" : ""}
             </option>
           ))}
