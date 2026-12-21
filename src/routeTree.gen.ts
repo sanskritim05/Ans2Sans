@@ -24,6 +24,7 @@ import { Route as DestinationIdRouteImport } from './routes/destination.$id'
 import { Route as ExploreFilmingRouteImport } from './routes/explore_.filming'
 import { Route as ExploreHiddenGemsRouteImport } from './routes/explore_.hidden-gems'
 import { Route as JoinCodeRouteImport } from './routes/join.$code'
+import { Route as ApiPhotosPhotoIdRouteImport } from './routes/api.photos.$photoId'
 import { Route as TripIdActiveRouteImport } from './routes/trip.$id.active'
 import { Route as TripIdAssistantRouteImport } from './routes/trip.$id.assistant'
 import { Route as TripIdBestTimeRouteImport } from './routes/trip.$id.best-time'
@@ -113,6 +114,11 @@ const JoinCodeRoute = JoinCodeRouteImport.update({
   path: '/join/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPhotosPhotoIdRoute = ApiPhotosPhotoIdRouteImport.update({
+  id: '/api/photos/$photoId',
+  path: '/api/photos/$photoId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TripIdActiveRoute = TripIdActiveRouteImport.update({
   id: '/trip/$id/active',
   path: '/trip/$id/active',
@@ -195,6 +201,7 @@ export interface FileRoutesByFullPath {
   '/explore/filming': typeof ExploreFilmingRoute
   '/explore/hidden-gems': typeof ExploreHiddenGemsRoute
   '/join/$code': typeof JoinCodeRoute
+  '/api/photos/$photoId': typeof ApiPhotosPhotoIdRoute
   '/trip/$id/active': typeof TripIdActiveRoute
   '/trip/$id/assistant': typeof TripIdAssistantRoute
   '/trip/$id/best-time': typeof TripIdBestTimeRoute
@@ -225,6 +232,7 @@ export interface FileRoutesByTo {
   '/explore/filming': typeof ExploreFilmingRoute
   '/explore/hidden-gems': typeof ExploreHiddenGemsRoute
   '/join/$code': typeof JoinCodeRoute
+  '/api/photos/$photoId': typeof ApiPhotosPhotoIdRoute
   '/trip/$id/active': typeof TripIdActiveRoute
   '/trip/$id/assistant': typeof TripIdAssistantRoute
   '/trip/$id/best-time': typeof TripIdBestTimeRoute
@@ -256,6 +264,7 @@ export interface FileRoutesById {
   '/explore_/filming': typeof ExploreFilmingRoute
   '/explore_/hidden-gems': typeof ExploreHiddenGemsRoute
   '/join/$code': typeof JoinCodeRoute
+  '/api/photos/$photoId': typeof ApiPhotosPhotoIdRoute
   '/trip/$id/active': typeof TripIdActiveRoute
   '/trip/$id/assistant': typeof TripIdAssistantRoute
   '/trip/$id/best-time': typeof TripIdBestTimeRoute
@@ -288,6 +297,7 @@ export interface FileRouteTypes {
     | '/explore/filming'
     | '/explore/hidden-gems'
     | '/join/$code'
+    | '/api/photos/$photoId'
     | '/trip/$id/active'
     | '/trip/$id/assistant'
     | '/trip/$id/best-time'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/explore/filming'
     | '/explore/hidden-gems'
     | '/join/$code'
+    | '/api/photos/$photoId'
     | '/trip/$id/active'
     | '/trip/$id/assistant'
     | '/trip/$id/best-time'
@@ -348,6 +359,7 @@ export interface FileRouteTypes {
     | '/explore_/filming'
     | '/explore_/hidden-gems'
     | '/join/$code'
+    | '/api/photos/$photoId'
     | '/trip/$id/active'
     | '/trip/$id/assistant'
     | '/trip/$id/best-time'
@@ -379,6 +391,7 @@ export interface RootRouteChildren {
   ExploreFilmingRoute: typeof ExploreFilmingRoute
   ExploreHiddenGemsRoute: typeof ExploreHiddenGemsRoute
   JoinCodeRoute: typeof JoinCodeRoute
+  ApiPhotosPhotoIdRoute: typeof ApiPhotosPhotoIdRoute
   TripIdActiveRoute: typeof TripIdActiveRoute
   TripIdAssistantRoute: typeof TripIdAssistantRoute
   TripIdBestTimeRoute: typeof TripIdBestTimeRoute
@@ -501,6 +514,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JoinCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/photos/$photoId': {
+      id: '/api/photos/$photoId'
+      path: '/api/photos/$photoId'
+      fullPath: '/api/photos/$photoId'
+      preLoaderRoute: typeof ApiPhotosPhotoIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/trip/$id/active': {
       id: '/trip/$id/active'
       path: '/trip/$id/active'
@@ -611,6 +631,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExploreFilmingRoute: ExploreFilmingRoute,
   ExploreHiddenGemsRoute: ExploreHiddenGemsRoute,
   JoinCodeRoute: JoinCodeRoute,
+  ApiPhotosPhotoIdRoute: ApiPhotosPhotoIdRoute,
   TripIdActiveRoute: TripIdActiveRoute,
   TripIdAssistantRoute: TripIdAssistantRoute,
   TripIdBestTimeRoute: TripIdBestTimeRoute,

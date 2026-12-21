@@ -267,3 +267,8 @@ export const reportPopupWaitFn = createServerFn({ method: "POST" })
       return { ...Object.fromEntries(recent), [data.id]: { minutes: data.minutes, at: now } };
     });
   });
+
+/** Keep the image bytes out of the trip snapshot and group sync payload. */
+export const uploadPhotoFn = createServerFn({ method: "POST" })
+  .validator((data: { tripId: string; src: string }) => data)
+  .handler(async ({ data }) => (await import("./photos")).storePhoto(data));

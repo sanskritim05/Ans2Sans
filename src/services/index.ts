@@ -71,7 +71,9 @@ export async function compressImage(file: File, max = 1000): Promise<string> {
     const c = document.createElement("canvas");
     c.width = Math.round(img.width * scale);
     c.height = Math.round(img.height * scale);
-    c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+    const ctx = c.getContext("2d");
+    if (!ctx || !c.width || !c.height) throw Error("Invalid image");
+    ctx.drawImage(img, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", 0.78);
   } finally {
     URL.revokeObjectURL(url);
