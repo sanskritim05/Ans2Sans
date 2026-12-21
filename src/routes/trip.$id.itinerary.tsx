@@ -70,6 +70,7 @@ function Itinerary() {
   const [selectedDay, setDayIdx] = useState(initialDay ?? 0);
   const navigate = Route.useNavigate();
   const [removingDate, setRemovingDate] = useState<string | null>(null);
+  const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Activity | null>(null);
   const [adding, setAdding] = useState(false);
   const [placeQuery, setPlaceQuery] = useState("");
@@ -283,6 +284,17 @@ function Itinerary() {
         : "Added a day. Everything fits now!",
     );
   };
+  const savedNote = editing?.placeId ? (trip.placeNotes?.[editing.placeId] ?? "") : "";
+  const saveNote = () => {
+    const key = editing?.placeId;
+    if (!key || note.trim() === savedNote) return;
+    updateTrip(id, (t) => {
+      const placeNotes = { ...t.placeNotes };
+      if (note.trim()) placeNotes[key] = note.trim();
+      else delete placeNotes[key];
+      return { ...t, placeNotes };
+    });
+  };
   const confirm = () => {
     updateTrip(id, (t) => ({ ...t, status: "planned", confirmed: true, step: 10 }));
     notify({
@@ -494,7 +506,11 @@ function Itinerary() {
                   mode={trip.transport}
                   priorityIds={priorityIds}
                   editable
-                  onEdit={setEditing}
+                  placeNotes={trip.placeNotes}
+                  onEdit={(activity) => {
+                    setNote(activity.placeId ? (trip.placeNotes?.[activity.placeId] ?? "") : "");
+                    setEditing(activity);
+                  }}
                   onRemove={remove}
                   onMove={move}
                   onReorder={(from, to) =>
@@ -632,12 +648,46 @@ function Itinerary() {
       >
         {editing && (
           <div className="space-y-4">
+            {editing.placeId && (
+              <div className="space-y-2 rounded-2xl bg-secondary p-3">
+                <label className="block text-sm font-bold" htmlFor="place-note">
+                  Note for this place
+                </label>
+                <textarea
+                  id="place-note"
+                  className={cn(inputCls, "min-h-24 resize-y py-3")}
+                  placeholder="Lunch here. Try the house special. Bring a jacket."
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={1000}
+                  aria-describedby="place-note-hint"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span id="place-note-hint" className="text-xs text-muted-foreground">
+                    Only you can see this note.
+                  </span>
+                  <button
+                    type="button"
+                    className={pillButton({ size: "sm" })}
+                    disabled={note.trim() === savedNote}
+                    onClick={() => {
+                      saveNote();
+                      setEditing(null);
+                      toast.success(note.trim() ? "Note saved" : "Note removed");
+                    }}
+                  >
+                    {savedNote && !note.trim() ? "Remove note" : "Save note"}
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="text-sm font-bold">How long do you want here?</p>
             <div className="flex flex-wrap gap-2">
               {[30, 45, 60, 90, 120, 150, 180, 240].map((m) => (
                 <button
                   key={m}
                   onClick={() => {
+                    saveNote();
                     setDay((acts) =>
                       acts.map((a) => (a.id === editing.id ? { ...a, duration: m } : a)),
                     );
@@ -664,6 +714,7 @@ function Itinerary() {
                         <button
                           key={d.date}
                           onClick={() => {
+                            saveNote();
                             const act = editing;
                             updateTrip(id, (t) => ({
                               ...t,

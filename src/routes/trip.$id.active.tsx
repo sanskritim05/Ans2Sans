@@ -18,7 +18,7 @@ import {
 import { CurrentWeather, WeatherChip } from "@/components/app/Weather";
 import { crowdAt, crowdLabel } from "@/lib/crowds";
 import { useRoute, useTripWeather } from "@/lib/hooks";
-import { modeIcon } from "@/components/app/Timeline";
+import { PlaceNote, modeIcon } from "@/components/app/Timeline";
 import {
   Card,
   EmptyState,
@@ -181,6 +181,9 @@ function Active() {
             </div>
           </div>
           <div className="space-y-4 p-5">
+            {trip.placeNotes?.[currentPlace.id] && (
+              <PlaceNote text={trip.placeNotes[currentPlace.id]!} />
+            )}
             {travel !== null && travel !== undefined && (
               <p className="flex items-center gap-2 text-sm font-bold">
                 <ModeIcon className="h-5 w-5 text-sea" />~{travel} min from {prevPlace?.name}

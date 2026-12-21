@@ -220,6 +220,8 @@ export type Trip = {
   status: "draft" | "planned";
   step: number; // wizard / planning step for drafts
   places: TripPlace[];
+  /** Personal reminders follow a place across day changes, outside the shared plan. */
+  placeNotes?: Record<string, string>;
   passed: string[]; // swiped left
   days: Day[];
   unscheduled: { placeId: string; reason: string }[];

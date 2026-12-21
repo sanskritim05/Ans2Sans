@@ -30,6 +30,7 @@ export const modeLabel: Record<Mode, string> = { walk: "walk", transit: "transit
 
 export function Timeline({
   activities,
+  placeNotes,
   startMin,
   mode,
   priorityIds,
@@ -42,6 +43,7 @@ export function Timeline({
   rainy,
 }: {
   activities: Activity[];
+  placeNotes?: Record<string, string> | undefined;
   startMin?: number;
   mode: Mode;
   priorityIds: Set<string>;
@@ -259,6 +261,11 @@ export function Timeline({
                         })()}
                     </div>
                   </div>
+                  {placeNotes?.[place.id] && (
+                    <div className="mx-3 mb-3">
+                      <PlaceNote text={placeNotes[place.id]!} />
+                    </div>
+                  )}
                   {a.conflict && (
                     <p className="flex items-center gap-1.5 bg-sea-soft px-3 py-1.5 text-xs font-bold">
                       <AlertTriangle className="h-3.5 w-3.5 text-sea" />
@@ -277,6 +284,18 @@ export function Timeline({
         );
       })}
     </ol>
+  );
+}
+
+export function PlaceNote({ text }: { text: string }) {
+  return (
+    <div className="rounded-2xl bg-butter/60 px-3 py-2 text-sm">
+      <p className="mb-1 flex items-center gap-1 text-xs font-bold">
+        <Pencil className="size-3" />
+        Your note
+      </p>
+      <p className="whitespace-pre-wrap break-words">{text}</p>
+    </div>
   );
 }
 
