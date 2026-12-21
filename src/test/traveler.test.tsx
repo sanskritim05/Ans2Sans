@@ -1318,3 +1318,61 @@ it.each(["offline", "empty", "outside radius"])(
     }
   },
 );
+
+it("keeps personal notes with a place after moving days and supports clearing them", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  const trip = state.trips[0];
+  trip.endDate = "2027-06-13";
+  trip.days.push({ date: trip.endDate, activities: [] });
+  state.places.cafe = {
+    id: "cafe",
+    cityId: trip.cityId,
+    name: "Lunch Café",
+    category: "Food",
+    image: "cafe.jpg",
+    description: "Lunch spot",
+    lat: 40.72,
+    lng: -74,
+    tags: [],
+    cost: 12,
+    open: 8,
+    close: 20,
+    duration: 60,
+  };
+  trip.days[0].activities = [
+    {
+      id: "visit",
+      kind: "place",
+      placeId: "cafe",
+      start: 720,
+      duration: 60,
+      travelMin: 0,
+      status: "pending",
+    },
+  ];
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  const edit = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Edit activity" }));
+  const field = () => screen.getByLabelText("Note for this place");
+  await edit();
+  fireEvent.change(field(), { target: { value: "Lunch here. Try the pasta." } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  expect(screen.getByText("Lunch here. Try the pasta.")).toBeInTheDocument();
+  expect(read().trips[0].days[0].activities[0].start).toBe(720);
+  const { toShared } = await import("@/lib/group");
+  expect(toShared(read().trips[0], () => undefined, undefined)).not.toHaveProperty("placeNotes");
+  await edit();
+  expect(field()).toHaveValue("Lunch here. Try the pasta.");
+  fireEvent.change(field(), { target: { value: "Bring a jacket." } });
+  fireEvent.click(screen.getByRole("button", { name: /^Day 2/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /Day 2/ }));
+  expect(screen.getByText("Bring a jacket.")).toBeInTheDocument();
+  await edit();
+  fireEvent.change(field(), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove note" }));
+  expect(read().trips[0].placeNotes).toEqual({});
+  expect(screen.queryByText("Bring a jacket.")).toBeNull();
+});
