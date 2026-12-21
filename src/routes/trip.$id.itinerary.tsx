@@ -1,3 +1,4 @@
+import { addStops, placement } from "@/lib/add-stop";
 import { hasPhoto } from "@/lib/checkins";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { DayMap } from "@/components/app/DayMap";
@@ -47,9 +48,9 @@ import { useCityPlaces, useTripWeather } from "@/lib/hooks";
 import { daySpan, isIndoor, layoutDay, replanDay } from "@/lib/itinerary";
 import { removeDay } from "@/lib/remove-day";
 import { useApp } from "@/lib/store";
-import type { Activity, Place } from "@/lib/types";
+import type { Activity, Place, Trip } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { itineraryService } from "@/services";
+
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/trip/$id/itinerary")({
@@ -78,7 +79,7 @@ function Itinerary() {
   const [placeQuery, setPlaceQuery] = useState("");
   const city = getCity(trip?.cityId);
   const venues = useVenues(adding && city ? placeQuery : "", city);
-  const [busy, setBusy] = useState(false);
+
   const [burst, setBurst] = useState(0);
   const { places: cityPlaces } = useCityPlaces(trip?.cityId, trip);
   const { weather } = useTripWeather(trip);
@@ -149,31 +150,23 @@ function Itinerary() {
       ),
     }));
   };
-  const addStop = (p: Place) => {
+  const addStop = (p: Place, anyDay = false) => {
     if (scheduled.has(p.id)) {
       toast.info("Already on your itinerary");
       return;
     }
     savePlaces([p]);
-    setDay((acts) => [
-      ...acts,
-      {
-        id: `${p.id}-d${dayIdx}-${Date.now() % 1000}`,
-        kind: "place",
-        placeId: p.id,
-        start: 0,
-        duration: p.duration,
-        travelMin: 0,
-        status: "pending",
-      },
-    ]);
-    updateTrip(id, (t) => ({
-      ...t,
-      places: t.places.some((x) => x.placeId === p.id)
-        ? t.places
-        : [...t.places, { placeId: p.id, source: "swipe", priority: false }],
-      unscheduled: t.unscheduled.filter((u) => u.placeId !== p.id),
-    }));
+    const insert = (t: Trip) =>
+      addStops(
+        t,
+        [{ place: p, source: "swipe" }],
+        getPlace,
+        anyDay ? { today } : { date: day!.date },
+      );
+    const slot = placement(insert(trip), p.id);
+    updateTrip(id, insert);
+    if (slot) toast.success(`${p.name} · ${slot}`);
+    else toast.info("No open slot. Saved under Not in the plan.");
     setAdding(false);
   };
   const listed = city
@@ -265,26 +258,13 @@ function Itinerary() {
     updateTrip(id, (t) => ({ ...t, days: t.days.map((d, i) => (i === dayIdx ? res.day : d)) }));
     res.notes.forEach((n) => toast(n));
   };
-  const addDayAndReplan = async () => {
-    setBusy(true);
-    const endDate = addDays(trip.endDate, 1);
-    const res = await itineraryService.generate({
-      cityId: trip.cityId,
-      today,
-      startDate: trip.startDate,
-      endDate,
-      selected: trip.places,
-      pace: trip.pace,
-      mode: trip.transport,
-      startHour: trip.startHour,
+  const addDay = () => {
+    updateTrip(id, (t) => {
+      const endDate = addDays(t.endDate, 1);
+      return { ...t, endDate, days: [...t.days, { date: endDate, activities: [] }] };
     });
-    updateTrip(id, (t) => ({ ...t, endDate, days: res.days, unscheduled: res.unscheduled }));
-    setBusy(false);
-    toast.success(
-      res.unscheduled.length
-        ? `Added a day, but ${res.unscheduled.length} still don't fit`
-        : "Added a day. Everything fits now!",
-    );
+    setDayIdx(trip.days.length);
+    toast.success("Added an empty day. Choose a place below to add it.");
   };
   const savedNote = editing?.placeId ? (trip.placeNotes?.[editing.placeId] ?? "") : "";
   const saveNote = () => {
@@ -364,12 +344,17 @@ function Itinerary() {
         </Link>
         <Link to="/trip/$id/group" params={{ id }} className={cn(detailButton, "bg-lilac")}>
           <span className="flex items-center gap-2 font-bold">
-            <Users className="size-4" /> {trip.group ? "Group" : "Invite friends"}
+            <Users className="size-4" />{" "}
+            {trip.group?.shared
+              ? "Group planning"
+              : trip.group
+                ? "Group · Invite friends"
+                : "Invite friends"}
             <ChevronRight className="ml-auto size-4" />
           </span>
           <span className="text-xs font-semibold sm:text-sm">
             {trip.travelers} {trip.travelers === 1 ? "traveler" : "travelers"}
-            {trip.group?.shared ? " · live" : ""}
+            {trip.group?.shared ? ` · ${trip.group.members.length} joined` : ""}
           </span>
         </Link>
       </nav>
@@ -488,7 +473,6 @@ function Itinerary() {
                   </button>
                   {trip.days.length > 1 && (
                     <button
-                      disabled={busy}
                       onClick={() => setRemovingDate(day.date)}
                       className={pillButton({
                         variant: "outline",
@@ -574,18 +558,22 @@ function Itinerary() {
               <ul className="mt-2 space-y-1 text-sm">
                 {trip.unscheduled.map((u) => (
                   <li key={u.placeId}>
-                    <b>{getPlace(u.placeId)?.name}:</b> {u.reason}
+                    <b>{getPlace(u.placeId)?.name}:</b> {u.reason}{" "}
+                    {getPlace(u.placeId) && (
+                      <button
+                        className="font-bold underline"
+                        onClick={() => addStop(getPlace(u.placeId)!, true)}
+                      >
+                        Find a time
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  disabled={busy}
-                  onClick={() => void addDayAndReplan()}
-                  className={pillButton({ variant: "dark", size: "xs" })}
-                >
+                <button onClick={addDay} className={pillButton({ variant: "dark", size: "xs" })}>
                   <Plus className="h-3.5 w-3.5" />
-                  {busy ? "Re-planning…" : "Add a day & re-plan"}
+                  Add an empty day
                 </button>
                 <button
                   onClick={() => updateTrip(id, (t) => ({ ...t, unscheduled: [] }))}
@@ -790,6 +778,9 @@ function Itinerary() {
       </Modal>
 
       <Modal open={adding} onClose={() => setAdding(false)} title={`Add to Day ${dayIdx + 1}`}>
+        <p className="mb-3 text-sm text-muted-foreground">
+          We’ll check travel time and opening hours. Your existing stops keep their times and order.
+        </p>
         <div className="space-y-2">
           <button
             onClick={() => {

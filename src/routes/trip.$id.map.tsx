@@ -1,3 +1,4 @@
+import { addStops, placement } from "@/lib/add-stop";
 import { fmtMiles } from "@/lib/units";
 import { dayStops } from "@/lib/day-stops";
 import { useState } from "react";
@@ -12,9 +13,9 @@ import { Chip, EstimateNote, Page, PageHeader, money, pillButton } from "@/compo
 import { getPlace } from "@/data/registry";
 import { fmtDuration, fmtTime, formatShort } from "@/lib/dates";
 import { useCityPlaces, useRoute } from "@/lib/hooks";
-import { distanceKm, layoutDay } from "@/lib/itinerary";
+import { distanceKm } from "@/lib/itinerary";
 import { useApp } from "@/lib/store";
-import type { Mode, Place } from "@/lib/types";
+import type { Mode, Place, Trip } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SERVICE_STATUS, routeService } from "@/services";
 import { compareModes, legCost } from "@/services/routing";
@@ -121,41 +122,16 @@ function TripMap() {
     );
   };
   const addToDay = (p: Place) => {
-    updateTrip(id, (t) => ({
-      ...t,
-      places: t.places.some((x) => x.placeId === p.id)
-        ? t.places
-        : [...t.places, { placeId: p.id, source: "swipe", priority: false }],
-      days: t.days.map((d, i) => {
-        if (i !== dayIdx) return d;
-        // Slot it right after the closest stop to keep the route tidy.
-        const idx = d.activities.reduce(
-          (best, a, j) => {
-            const q = getPlace(a.placeId);
-            return q && distanceKm(q, p) < (best.km ?? Infinity)
-              ? { j, km: distanceKm(q, p) }
-              : best;
-          },
-          { j: d.activities.length - 1, km: undefined as number | undefined },
-        ).j;
-        const arr = [...d.activities];
-        arr.splice(idx + 1, 0, {
-          id: `${p.id}-m${Date.now() % 10000}`,
-          kind: "place",
-          placeId: p.id,
-          start: 0,
-          duration: p.duration,
-          travelMin: 0,
-          status: "pending",
-        });
-        return {
-          ...d,
-          activities: layoutDay(arr, getPlace, (d.startHour ?? t.startHour) * 60, t.transport)
-            .activities,
-        };
-      }),
-    }));
-    toast.success(`Added ${p.name} to Day ${dayIdx + 1}`);
+    if (!day) return;
+    const insert = (t: Trip) =>
+      addStops(t, [{ place: p, source: "swipe" }], getPlace, { date: day.date });
+    const slot = placement(insert(trip), p.id);
+    updateTrip(id, insert);
+    if (!slot) {
+      toast.info("No open slot. Saved under Not in the plan.");
+      return;
+    }
+    toast.success(`${p.name} · ${slot}`);
     setSel(p.id);
   };
 

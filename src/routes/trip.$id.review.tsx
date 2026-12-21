@@ -1,3 +1,4 @@
+import { addStops, placement } from "@/lib/add-stop";
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -9,6 +10,7 @@ import {
   Plus,
   Sparkles,
   Wallet,
+  Users,
   X,
 } from "lucide-react";
 import { PlaceRow } from "@/components/app/cards";
@@ -52,9 +54,20 @@ function Review() {
         <PageHeader title="Trip not found" />
       </Page>
     );
+  const existing =
+    trip.days.length > 0 &&
+    trip.days[0]?.date === trip.startDate &&
+    trip.days.at(-1)?.date === trip.endDate;
+  const scheduled = new Set(trip.days.flatMap((day) => day.activities.map((a) => a.placeId)));
   const rows = trip.places
     .map((tp) => ({ tp, place: getPlace(tp.placeId) }))
     .filter((r): r is { tp: TripPlace; place: Place } => !!r.place);
+  const additions = rows
+    .filter(
+      ({ place }) =>
+        !scheduled.has(place.id) && !trip.unscheduled.some((u) => u.placeId === place.id),
+    )
+    .map(({ tp, place }) => ({ ...tp, place }));
   const must = rows.filter((r) => r.tp.source === "must" || r.tp.source === "bucket");
   const extra = rows.filter((r) => !(r.tp.source === "must" || r.tp.source === "bucket"));
   const days = trip.startDate ? tripLength(trip.startDate, trip.endDate) : 1;
@@ -77,10 +90,18 @@ function Review() {
     });
   const remove = (placeId: string) =>
     updateTrip(id, (t) => ({ ...t, places: t.places.filter((p) => p.placeId !== placeId) }));
-  const addDay = () => updateTrip(id, (t) => ({ ...t, endDate: addDays(t.endDate, 1) }));
+  const addDay = () =>
+    updateTrip(id, (t) => {
+      const endDate = addDays(t.endDate, 1);
+      return {
+        ...t,
+        endDate,
+        days: existing ? [...t.days, { date: endDate, activities: [] }] : t.days,
+      };
+    });
   // Lowest-value optional picks (not must-visit, not liked by taste) until the plan fits.
   const droppable = (() => {
-    if (!cap.over) return [] as string[];
+    if (existing || !cap.over) return [] as string[];
     const opt = rows.filter(
       (r) => !(r.tp.source === "must" || r.tp.source === "bucket" || r.tp.priority),
     );
@@ -109,6 +130,16 @@ function Review() {
   const generate = async () => {
     if (!trip.startDate) {
       toast.error("Add travel dates first");
+      return;
+    }
+    if (existing) {
+      const result = addStops(trip, additions, getPlace, { today });
+      const placed = additions.filter((a) => placement(result, a.place.id));
+      updateTrip(id, (t) => ({ ...addStops(t, additions, getPlace, { today }), step: 10 }));
+      if (placed.length < additions.length)
+        toast.info("Some places need more time. See Not in the plan.");
+      else if (placed.length) toast.success("Added new stops. Your other times stayed the same.");
+      void navigate({ to: "/trip/$id/itinerary", params: { id } });
       return;
     }
     setBusy(true);
@@ -154,17 +185,21 @@ function Review() {
             )
           }
           right={
-            <div className="flex flex-col gap-1 sm:flex-row">
-              <IconBtn label={`Move ${place.name} up`} onClick={() => move(place.id, -1)}>
-                <ArrowUp className="h-4 w-4" />
-              </IconBtn>
-              <IconBtn label={`Move ${place.name} down`} onClick={() => move(place.id, 1)}>
-                <ArrowDown className="h-4 w-4" />
-              </IconBtn>
-              <IconBtn label={`Remove ${place.name}`} onClick={() => remove(place.id)}>
-                <X className="h-4 w-4" />
-              </IconBtn>
-            </div>
+            existing && scheduled.has(place.id) ? (
+              <Tag tone="mint">{placement(trip, place.id)}</Tag>
+            ) : (
+              <div className="flex flex-col gap-1 sm:flex-row">
+                <IconBtn label={`Move ${place.name} up`} onClick={() => move(place.id, -1)}>
+                  <ArrowUp className="h-4 w-4" />
+                </IconBtn>
+                <IconBtn label={`Move ${place.name} down`} onClick={() => move(place.id, 1)}>
+                  <ArrowDown className="h-4 w-4" />
+                </IconBtn>
+                <IconBtn label={`Remove ${place.name}`} onClick={() => remove(place.id)}>
+                  <X className="h-4 w-4" />
+                </IconBtn>
+              </div>
+            )
           }
         />
       ))}
@@ -175,6 +210,22 @@ function Review() {
     <Page>
       <PageHeader title="Review your places" subtitle={`${rows.length} places · ${days} days`} />
       <Steps current={3} total={3} labels={["Must-visit places", "Discover more", "Review"]} />
+      {(trip.group || trip.travelers > 1) && (
+        <Link
+          className={pillButton({ variant: "outline", className: "mt-4" })}
+          to="/trip/$id/group"
+          params={{ id }}
+        >
+          <Users className="size-4" />
+          {trip.group?.shared ? "Group suggestions & votes" : "Invite friends to plan together"}
+        </Link>
+      )}
+      {existing && (
+        <Card className="mt-4 text-sm">
+          Your planned stops keep their times and order. We’ll look for open slots for new picks.
+          Edit scheduled stops directly in the itinerary.
+        </Card>
+      )}
       <div className="mt-5 grid grid-cols-2 gap-3">
         <Card className="p-4">
           <p className="flex items-center gap-1 text-xs font-bold text-muted-foreground">
@@ -260,7 +311,7 @@ function Review() {
         </Link>
       </div>
       <button
-        disabled={busy || !rows.length}
+        disabled={busy || (!existing && !rows.length)}
         onClick={generate}
         className={pillButton({ size: "lg", variant: "dark", className: "mt-6 w-full" })}
       >
@@ -272,7 +323,11 @@ function Review() {
         ) : (
           <>
             <Sparkles className="h-5 w-5" />
-            Generate My Itinerary
+            {existing
+              ? additions.length
+                ? "Fit new places into my itinerary"
+                : "View itinerary"
+              : "Generate My Itinerary"}
           </>
         )}
       </button>

@@ -164,14 +164,20 @@ export function FilmingSearch({ trip, dayIndex, onAdd }: Context) {
   const add = (p: Place, t: Trip, i?: number) => {
     if (alreadyAdded(t, p)) return;
     const spot = { ...p, cityId: t.cityId };
-    if (t.id === trip?.id && onAdd) onAdd(spot);
-    else {
-      app.savePlaces([spot]);
-      app.updateTrip(t.id, (tr) =>
-        addFilmSpot(tr, spot, i === undefined ? undefined : t.days[i]?.date),
-      );
+    if (t.id === trip?.id && onAdd) {
+      onAdd(spot);
+      setAdding(null);
+      return;
     }
+    const date = i === undefined ? undefined : t.days[i]?.date;
+    const result = addFilmSpot(t, spot, date);
+    app.savePlaces([spot]);
+    app.updateTrip(t.id, (tr) => addFilmSpot(tr, spot, date));
     setAdding(null);
+    if (date && scheduledFilmDay(result, spot) < 0) {
+      toast.info("No open slot. Saved under Not in the plan.");
+      return;
+    }
     toast.success(
       i === undefined ? `Added ${p.name} to must-visits` : `Added ${p.name} to Day ${i + 1}`,
     );

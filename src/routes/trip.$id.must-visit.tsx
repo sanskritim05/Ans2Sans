@@ -121,6 +121,7 @@ function MustVisit() {
     updateTrip(id, (t) => ({ ...t, step: Math.max(t.step, 8) }));
     void navigate({ to: "/trip/$id/swipe", params: { id } });
   };
+  const scheduled = new Set(trip.days.flatMap((day) => day.activities.map((a) => a.placeId)));
   const must = trip.places.filter((p) => p.source === "must" || p.source === "bucket");
 
   return (
@@ -177,16 +178,20 @@ function MustVisit() {
                     </>
                   }
                   right={
-                    <div className="flex gap-1">
-                      <PriorityStar on={tp.priority} onClick={() => toggleP(p.id)} />
-                      <button
-                        aria-label={`Remove ${p.name}`}
-                        onClick={() => remove(p.id)}
-                        className="tap flex h-9 w-9 items-center justify-center rounded-full bg-secondary"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
+                    scheduled.has(p.id) ? (
+                      <Tag tone="mint">Scheduled</Tag>
+                    ) : (
+                      <div className="flex gap-1">
+                        <PriorityStar on={tp.priority} onClick={() => toggleP(p.id)} />
+                        <button
+                          aria-label={`Remove ${p.name}`}
+                          onClick={() => remove(p.id)}
+                          className="tap flex h-9 w-9 items-center justify-center rounded-full bg-secondary"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )
                   }
                 />
               );

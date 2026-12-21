@@ -1,6 +1,7 @@
+import { addStops } from "@/lib/add-stop";
 import type { City, Place, Trip } from "@/lib/types";
 import { getPlace } from "@/data/registry";
-import { distanceKm, layoutDay } from "@/lib/itinerary";
+import { distanceKm } from "@/lib/itinerary";
 import { normalizeName } from "./place-search";
 import { placeholderImage } from "./wiki";
 
@@ -104,7 +105,7 @@ export function scheduledFilmDay(trip: Trip, p: Place) {
   );
 }
 
-/** Keep all existing days and append the spot only to the chosen date. */
+/** Keep all existing days and fit the spot into the chosen date. */
 export function addFilmSpot(trip: Trip, p: Place, date?: string): Trip {
   if (
     trip.cityId !== p.cityId ||
@@ -112,36 +113,10 @@ export function addFilmSpot(trip: Trip, p: Place, date?: string): Trip {
     (trip.days.length && !trip.days.some((d) => d.date === date))
   )
     return trip;
-  const next = {
-    ...trip,
-    places: trip.places.some((s) => s.placeId === p.id)
-      ? trip.places
-      : [...trip.places, { placeId: p.id, source: "must" as const, priority: true }],
-  };
-  if (!date) return next;
-  return {
-    ...next,
-    unscheduled: trip.unscheduled.filter((u) => u.placeId !== p.id),
-    days: trip.days.map((day) => {
-      if (day.date !== date) return day;
-      const activities = layoutDay(
-        [
-          ...day.activities,
-          {
-            id: p.id + "-" + date,
-            placeId: p.id,
-            kind: "place",
-            status: "pending",
-            duration: p.duration,
-            start: 0,
-            travelMin: 0,
-          },
-        ],
-        (id) => (id === p.id ? p : getPlace(id)),
-        (day.startHour ?? trip.startHour) * 60,
-        trip.transport,
-      ).activities;
-      return { ...day, activities };
-    }),
-  };
+  return addStops(
+    trip,
+    [{ place: p, source: "must", priority: true }],
+    getPlace,
+    date ? { date } : {},
+  );
 }

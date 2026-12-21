@@ -232,21 +232,34 @@ function Assistant() {
       toast.error("Pick an option first");
       return;
     }
-    setPreview(
-      replanDay(day, action, {
-        lookup: getPlace,
-        mode: trip.transport,
-        nowMin,
-        startHour: day.startHour ?? trip.startHour,
-        priorityIds,
-      }),
-    );
+    const result = replanDay(day, action, {
+      lookup: getPlace,
+      mode: trip.transport,
+      nowMin,
+      startHour: day.startHour ?? trip.startHour,
+      priorityIds,
+    });
+    if (action.type === "add" && result.conflicts.length) {
+      setPreview(null);
+      toast.error(result.conflicts[0]);
+      return;
+    }
+    setPreview(result);
   };
 
   const apply = () => {
     if (!preview) return;
+    const added = preview.day.activities.find((a) => a.placeId && !inTrip.has(a.placeId))?.placeId;
     updateTrip(id, (t) => ({
       ...t,
+      ...(added && (pick === "add" || pick === "nearby")
+        ? {
+            places: t.places.some((p) => p.placeId === added)
+              ? t.places
+              : [...t.places, { placeId: added, source: "swipe" as const, priority: false }],
+            unscheduled: t.unscheduled.filter((u) => u.placeId !== added),
+          }
+        : {}),
       transport: preview.mode,
       transportModes: [...new Set([...(t.transportModes ?? [t.transport]), preview.mode])],
       days: t.days.map((d, i) =>
