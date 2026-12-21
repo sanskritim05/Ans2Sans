@@ -14,6 +14,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BucketListRouteImport } from './routes/bucket-list'
 import { Route as CreateTripRouteImport } from './routes/create-trip'
 import { Route as ExploreRouteImport } from './routes/explore'
+import { Route as FoodRouteImport } from './routes/food'
 import { Route as MemoriesRouteImport } from './routes/memories'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -60,6 +61,11 @@ const CreateTripRoute = CreateTripRouteImport.update({
 const ExploreRoute = ExploreRouteImport.update({
   id: '/explore',
   path: '/explore',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FoodRoute = FoodRouteImport.update({
+  id: '/food',
+  path: '/food',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MemoriesRoute = MemoriesRouteImport.update({
@@ -179,6 +185,7 @@ export interface FileRoutesByFullPath {
   '/bucket-list': typeof BucketListRoute
   '/create-trip': typeof CreateTripRoute
   '/explore': typeof ExploreRoute
+  '/food': typeof FoodRoute
   '/memories': typeof MemoriesRoute
   '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/bucket-list': typeof BucketListRoute
   '/create-trip': typeof CreateTripRoute
   '/explore': typeof ExploreRoute
+  '/food': typeof FoodRoute
   '/memories': typeof MemoriesRoute
   '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
@@ -238,6 +246,7 @@ export interface FileRoutesById {
   '/bucket-list': typeof BucketListRoute
   '/create-trip': typeof CreateTripRoute
   '/explore': typeof ExploreRoute
+  '/food': typeof FoodRoute
   '/memories': typeof MemoriesRoute
   '/onboarding': typeof OnboardingRoute
   '/profile': typeof ProfileRoute
@@ -269,6 +278,7 @@ export interface FileRouteTypes {
     | '/bucket-list'
     | '/create-trip'
     | '/explore'
+    | '/food'
     | '/memories'
     | '/onboarding'
     | '/profile'
@@ -298,6 +308,7 @@ export interface FileRouteTypes {
     | '/bucket-list'
     | '/create-trip'
     | '/explore'
+    | '/food'
     | '/memories'
     | '/onboarding'
     | '/profile'
@@ -327,6 +338,7 @@ export interface FileRouteTypes {
     | '/bucket-list'
     | '/create-trip'
     | '/explore'
+    | '/food'
     | '/memories'
     | '/onboarding'
     | '/profile'
@@ -357,6 +369,7 @@ export interface RootRouteChildren {
   BucketListRoute: typeof BucketListRoute
   CreateTripRoute: typeof CreateTripRoute
   ExploreRoute: typeof ExploreRoute
+  FoodRoute: typeof FoodRoute
   MemoriesRoute: typeof MemoriesRoute
   OnboardingRoute: typeof OnboardingRoute
   ProfileRoute: typeof ProfileRoute
@@ -416,6 +429,13 @@ declare module '@tanstack/react-router' {
       path: '/explore'
       fullPath: '/explore'
       preLoaderRoute: typeof ExploreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/food': {
+      id: '/food'
+      path: '/food'
+      fullPath: '/food'
+      preLoaderRoute: typeof FoodRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/memories': {
@@ -581,6 +601,7 @@ const rootRouteChildren: RootRouteChildren = {
   BucketListRoute: BucketListRoute,
   CreateTripRoute: CreateTripRoute,
   ExploreRoute: ExploreRoute,
+  FoodRoute: FoodRoute,
   MemoriesRoute: MemoriesRoute,
   OnboardingRoute: OnboardingRoute,
   ProfileRoute: ProfileRoute,

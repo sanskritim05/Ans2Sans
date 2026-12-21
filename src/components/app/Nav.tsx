@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { BookHeart, Compass, Home, Map, Plus, User } from "lucide-react";
+import { BookHeart, Compass, Home, Map, Plus, User, Utensils } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { Logo } from "./Logo";
 
 const tabs = [
   { to: "/", label: "Home", icon: Home },
   { to: "/explore", label: "Explore", icon: Compass },
+  { to: "/food", label: "Food", icon: Utensils },
   { to: "/trips", label: "My Trips", icon: Map },
   { to: "/memories", label: "Memories", icon: BookHeart },
   { to: "/profile", label: "Profile", icon: User },
@@ -19,16 +20,16 @@ export function BottomNav() {
     >
       <ul className="mx-auto flex max-w-2xl items-stretch justify-around px-1 pb-[env(safe-area-inset-bottom)]">
         {tabs.map(({ to, label, icon: Icon }) => (
-          <li key={to} className="flex-1">
+          <li key={to} className="min-w-0 flex-1">
             <Link
               to={to}
               activeOptions={{ exact: to === "/" }}
-              className="group flex flex-col items-center gap-1 py-2.5 text-[11px] font-bold text-muted-foreground transition-colors data-[status=active]:text-primary-strong"
+              className="group flex flex-col items-center gap-1 py-2.5 text-[10px] min-[390px]:text-[11px] font-bold text-muted-foreground transition-colors data-[status=active]:text-primary-strong"
             >
               {({ isActive }) => (
                 <>
                   <span
-                    className={`flex h-8 w-14 items-center justify-center rounded-full transition-all ${isActive ? "bg-primary-soft" : "group-hover:bg-secondary"}`}
+                    className={`flex h-8 w-full max-w-14 items-center justify-center rounded-full transition-all ${isActive ? "bg-primary-soft" : "group-hover:bg-secondary"}`}
                   >
                     <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 1.8} />
                   </span>
