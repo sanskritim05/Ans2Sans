@@ -58,7 +58,11 @@ export const routeService = {
 };
 
 /** Downscale an uploaded photo so it can be stored and synced. */
-export async function compressImage(file: File, max = 1000): Promise<string> {
+export async function compressImage(
+  file: File,
+  max = 1000,
+  format: "image/jpeg" | "image/png" = "image/jpeg",
+): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => {
@@ -74,7 +78,7 @@ export async function compressImage(file: File, max = 1000): Promise<string> {
     const ctx = c.getContext("2d");
     if (!ctx || !c.width || !c.height) throw Error("Invalid image");
     ctx.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.78);
+    return c.toDataURL(format, 0.78);
   } finally {
     URL.revokeObjectURL(url);
   }

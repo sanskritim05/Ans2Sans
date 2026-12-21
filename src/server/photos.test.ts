@@ -37,3 +37,18 @@ it("rejects empty uploads and restricts photo reads to the owner and their share
   viewer.id = "stranger";
   expect((await readPhoto(id)).status).toBe(404);
 });
+
+it("serves transparent scrapbook PNGs to the uploader and rejects truncated data", async () => {
+  viewer.id = "owner";
+  const data =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const src = "data:image/png;base64," + data;
+  await expect(storePhoto({ tripId: "trip", src: src.slice(0, -10) })).rejects.toThrow();
+  const path = await storePhoto({ tripId: "trip", src });
+  const id = path.split("/").at(-1)!;
+  const response = await readPhoto(id);
+  expect(response.headers.get("content-type")).toBe("image/png");
+  expect(Buffer.from(await response.arrayBuffer()).toString("base64")).toBe(data);
+  viewer.id = "member";
+  expect((await readPhoto(id)).status).toBe(404);
+});
