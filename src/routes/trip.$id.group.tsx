@@ -410,6 +410,7 @@ function Group() {
             {trip.updatedAt
               ? new Date(trip.updatedAt).toLocaleTimeString([], {
                   hour: "numeric",
+                  hour12: true,
                   minute: "2-digit",
                 })
               : ""}

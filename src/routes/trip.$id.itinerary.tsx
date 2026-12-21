@@ -43,7 +43,7 @@ import { getCity, getPlace } from "@/data/registry";
 import { estimateBudget, total } from "@/lib/budget";
 import { addDays, formatRange, fmtTime, fmtDuration, weekday, formatShort } from "@/lib/dates";
 import { useCityPlaces, useTripWeather } from "@/lib/hooks";
-import { generateItinerary, isIndoor, layoutDay, replanDay } from "@/lib/itinerary";
+import { daySpan, generateItinerary, isIndoor, layoutDay, replanDay } from "@/lib/itinerary";
 import { removeDay } from "@/lib/remove-day";
 import { useApp } from "@/lib/store";
 import type { Activity, Place } from "@/lib/types";
@@ -479,8 +479,11 @@ function Itinerary() {
               )}
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-bold text-muted-foreground">
-                  {day.activities.filter((a) => a.kind === "place").length} stops ·{" "}
-                  {fmtDuration(day.activities.reduce((s, a) => s + a.duration + a.travelMin, 0))}
+                  {
+                    day.activities.filter((a) => a.kind === "place" && a.status !== "skipped")
+                      .length
+                  }{" "}
+                  stops · {fmtDuration(daySpan(day.activities))}
                   <span className="hidden font-semibold lg:inline"> · drag stops to reorder</span>
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -533,6 +536,7 @@ function Itinerary() {
               {day.activities.length ? (
                 <Timeline
                   activities={day.activities}
+                  startMin={startHour * 60}
                   mode={trip.transport}
                   priorityIds={priorityIds}
                   editable

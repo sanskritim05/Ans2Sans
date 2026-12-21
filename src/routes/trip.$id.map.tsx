@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { dayStops } from "@/lib/day-stops";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -110,7 +111,7 @@ function TripMap() {
         const first = stops[0]?.place;
         if (first && distanceKm(here, first) > 60)
           toast(
-            `You're about ${Math.round(distanceKm(here, first))} km away. Your dot shows up once you're nearby.`,
+            `You're about ${fmtMiles(distanceKm(here, first))} away. Your dot shows up once you're nearby.`,
           );
         else setMe(here);
         if (!state.settings.shareLocation)
@@ -162,7 +163,7 @@ function TripMap() {
     <Page wide>
       <PageHeader
         title="Trip map"
-        subtitle={`Day ${dayIdx + 1} · ${stops.length} stops${legs.length ? ` · ${fmtDuration(totalMin)} on the move (${totalKm.toFixed(1)} km)` : ""}`}
+        subtitle={`Day ${dayIdx + 1} · ${stops.length} stops${legs.length ? ` · ${fmtDuration(totalMin)} on the move (${fmtMiles(totalKm)})` : ""}`}
         action={
           <button
             onClick={locate}
@@ -342,7 +343,7 @@ function TripMap() {
                   {i > 0 && legs[i - 1] && (
                     <p className="ml-4 flex items-center gap-1.5 py-1 text-xs font-bold text-muted-foreground">
                       <ModeIcon className="h-3.5 w-3.5" />
-                      {fmtDuration(legs[i - 1]!.minutes)} · {legs[i - 1]!.km} km
+                      {fmtDuration(legs[i - 1]!.minutes)} · {fmtMiles(legs[i - 1]!.km)}
                     </p>
                   )}
                   <button
@@ -359,7 +360,10 @@ function TripMap() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-bold">{s.place.name}</span>
-                      <span className="text-xs text-muted-foreground">{fmtTime(s.act.start)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        Arrive {fmtTime(s.act.start)} · Leave{" "}
+                        {fmtTime(s.act.start + s.act.duration)}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -380,7 +384,7 @@ function TripMap() {
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-bold">{p.name}</span>
                           <span className="text-[11px] text-muted-foreground">
-                            {anchor ? `${distanceKm(anchor, p).toFixed(1)} km away` : p.category}
+                            {anchor ? `${fmtMiles(distanceKm(anchor, p))} away` : p.category}
                           </span>
                         </span>
                       </button>

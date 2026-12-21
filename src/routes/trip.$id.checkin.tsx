@@ -1,3 +1,4 @@
+import { layoutDay } from "@/lib/itinerary";
 import { useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -47,7 +48,7 @@ function CheckIn() {
   const nextPlace = getPlace(next?.placeId);
   const lastPlace = done
     ? getPlace(
-        [...(day?.activities ?? [])].reverse().find((a) => a.status !== "pending" && a.placeId)
+        [...(day?.activities ?? [])].reverse().find((a) => a.status === "done" && a.placeId)
           ?.placeId,
       )
     : undefined;
@@ -110,9 +111,14 @@ function CheckIn() {
         i === di
           ? {
               ...d,
-              activities: d.activities.map((a) =>
-                a.id === current.id ? { ...a, status: "skipped" as const } : a,
-              ),
+              activities: layoutDay(
+                d.activities.map((a) =>
+                  a.id === current.id ? { ...a, status: "skipped" as const } : a,
+                ),
+                getPlace,
+                (d.startHour ?? t.startHour) * 60,
+                t.transport,
+              ).activities,
             }
           : d,
       ),

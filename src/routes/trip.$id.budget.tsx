@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { Chip } from "@/components/app/ui";
 import { getPlace } from "@/data/registry";
 import { budgetBreakdown, cheaperOptions, STAY, total } from "@/lib/budget";
-import { layoutDay } from "@/lib/itinerary";
+import { changeDayMode, layoutDay } from "@/lib/itinerary";
 import type { Accommodation, Mode } from "@/lib/types";
 import { seo } from "@/lib/seo";
 import { palette, type PaletteColor } from "@/lib/theme";
@@ -100,6 +100,7 @@ function Budget() {
       updateTrip(id, (t) => ({
         ...t,
         transport: "transit",
+        days: t.days.map((d) => changeDayMode(d, getPlace, t.startHour, "transit")),
         transportModes: [...new Set<Mode>([...(t.transportModes ?? [t.transport]), "transit"])],
       }));
       toast.success("Switched to public transit");

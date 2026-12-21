@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { PopupBoard } from "@/components/app/PopupBoard";
 import { nearNYC } from "@/services/place-search";
@@ -49,7 +50,7 @@ function Active() {
   const places0 = (trip?.days[di0]?.activities ?? []).filter((a) => a.kind === "place");
   const cur0 = getPlace(places0.find((a) => a.status === "pending")?.placeId);
   const prev0 = getPlace(
-    [...places0].reverse().find((a) => a.status !== "pending" && a.placeId)?.placeId,
+    [...places0].reverse().find((a) => a.status === "done" && a.placeId)?.placeId,
   );
   const leg = useRoute(prev0 && cur0 ? [prev0, cur0] : [], trip?.transport ?? "walk");
   if (!trip)
@@ -90,7 +91,7 @@ function Active() {
   const places = (day?.activities ?? []).filter((a) => a.kind === "place");
   const current = places.find((a) => a.status === "pending");
   const currentPlace = getPlace(current?.placeId);
-  const prev = [...places].reverse().find((a) => a.status !== "pending" && a.placeId);
+  const prev = [...places].reverse().find((a) => a.status === "done" && a.placeId);
   const prevPlace = getPlace(prev?.placeId);
   const later = places.filter((a) => a.status === "pending" && a.id !== current?.id);
   const done = places.filter((a) => a.status !== "pending");
@@ -173,7 +174,8 @@ function Active() {
             <div className="absolute bottom-4 left-4 right-4 text-on-photo">
               <h2 className="text-3xl font-semibold leading-tight">{currentPlace.name}</h2>
               <p className="text-sm font-semibold">
-                {fmtTime(current.start)} · {fmtDuration(current.duration)} ·{" "}
+                Arrive {fmtTime(current.start)} · Leave {fmtTime(current.start + current.duration)}{" "}
+                · {fmtDuration(current.duration)} · Hours{" "}
                 {fmtHours(currentPlace.open, currentPlace.close)}
               </p>
             </div>
@@ -182,7 +184,7 @@ function Active() {
             {travel !== null && travel !== undefined && (
               <p className="flex items-center gap-2 text-sm font-bold">
                 <ModeIcon className="h-5 w-5 text-sea" />~{travel} min from {prevPlace?.name}
-                {leg.data?.legs[0] ? ` · ${leg.data.legs[0].km} km` : ""}
+                {leg.data?.legs[0] ? ` · ${fmtMiles(leg.data.legs[0].km)}` : ""}
               </p>
             )}
             <p className="text-xs font-bold text-muted-foreground">
@@ -273,7 +275,7 @@ function Active() {
                 <span className="h-2.5 w-2.5 rounded-full bg-card" />
               </span>
               <span className="flex-1 font-bold">{currentPlace?.name}</span>
-              <span className="text-xs font-bold">{fmtTime(current.start)}</span>
+              <span className="text-xs font-bold">Arrive {fmtTime(current.start)}</span>
             </li>
           )}
           {later.map((a, i) => (
@@ -287,7 +289,9 @@ function Active() {
               <span className="flex-1 text-sm font-bold text-muted-foreground">
                 Stop {done.length + 2 + i} · revealed after your check-in
               </span>
-              <span className="text-xs font-bold text-muted-foreground">{fmtTime(a.start)}</span>
+              <span className="text-xs font-bold text-muted-foreground">
+                Arrive {fmtTime(a.start)}
+              </span>
             </li>
           ))}
         </ol>

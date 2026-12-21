@@ -1,3 +1,4 @@
+import { fmtMiles } from "@/lib/units";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -33,6 +34,7 @@ import { useCityPlaces } from "@/lib/hooks";
 import {
   distanceKm,
   findAlternatives,
+  changeDayMode,
   layoutDay,
   replanDay,
   suggestDayFor,
@@ -247,7 +249,13 @@ function Assistant() {
       ...t,
       transport: preview.mode,
       transportModes: [...new Set([...(t.transportModes ?? [t.transport]), preview.mode])],
-      days: t.days.map((d, i) => (i === di ? preview.day : d)),
+      days: t.days.map((d, i) =>
+        i === di
+          ? preview.day
+          : preview.mode !== t.transport
+            ? changeDayMode(d, getPlace, t.startHour, preview.mode)
+            : d,
+      ),
     }));
     toast.success("Your day has been updated");
     void navigate({ to: "/trip/$id/active", params: { id } });
@@ -327,7 +335,7 @@ function Assistant() {
                   <span className="flex-1 text-sm font-bold">{p.name}</span>
                   {lastDone && (
                     <span className="text-xs text-muted-foreground">
-                      {distanceKm(lastDone, p).toFixed(1)} km
+                      {fmtMiles(distanceKm(lastDone, p))}
                     </span>
                   )}
                 </button>
@@ -379,12 +387,12 @@ function Assistant() {
                   <span className="flex-1 text-sm font-bold">
                     {p.name}
                     <span className="block text-xs font-semibold text-muted-foreground">
-                      {p.category} · open till {p.close}:00
+                      {p.category} · open until {fmtTime(p.close * 60)}
                     </span>
                   </span>
                   {currentPlace && (
                     <span className="text-xs text-muted-foreground">
-                      {distanceKm(currentPlace, p).toFixed(1)} km
+                      {fmtMiles(distanceKm(currentPlace, p))}
                     </span>
                   )}
                 </button>
