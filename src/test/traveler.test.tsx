@@ -1376,3 +1376,44 @@ it("keeps personal notes with a place after moving days and supports clearing th
   expect(read().trips[0].placeNotes).toEqual({});
   expect(screen.queryByText("Bring a jacket.")).toBeNull();
 });
+
+it("shows the selected day’s wind in mph without fetching a second current weather card", async () => {
+  const { localISO, addDays } = await import("@/lib/dates");
+  seedNYTrip();
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const trip = state.trips[0];
+  const today = localISO(new Date());
+  const time = [today, addDays(today, 1), addDays(today, 2)];
+  trip.startDate = today;
+  trip.endDate = time[2];
+  trip.days = time.map((date) => ({ date, activities: [] }));
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  const request = vi.fn(async (_url: string) => ({
+    ok: true,
+    json: async () => ({
+      daily: {
+        time,
+        weather_code: [3, 3, 3],
+        temperature_2m_max: [7, 8, 7],
+        temperature_2m_min: [3, 2, 1],
+        precipitation_sum: [0, 0, 0],
+        precipitation_probability_max: [40, 20, 0],
+        wind_speed_10m_max: [17.3, 0, null],
+      },
+    }),
+  }));
+  vi.stubGlobal("fetch", request);
+  visit("/trip/ny-trip/itinerary");
+  expect(await screen.findByText(/Wind up to 17 mph/)).toHaveTextContent("40% chance of rain");
+  expect(screen.queryByText(/Right now in/)).toBeNull();
+  expect(request.mock.calls.some(([url]) => url.includes("current="))).toBe(false);
+  expect(
+    request.mock.calls.some(
+      ([url]) => url.includes("wind_speed_10m_max") && url.includes("wind_speed_unit=mph"),
+    ),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("tab", { name: /Day 2/ }));
+  expect(screen.getByText(/Wind up to 0 mph/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: /Day 3/ }));
+  expect(screen.queryByText(/Wind up to/)).toBeNull();
+});

@@ -18,6 +18,7 @@ export type DayWeather = {
   max: number;
   min: number;
   precip: number; // mm
+  maxWindMph?: number | null;
   rainChance: number | null; // % (forecast only)
   rainy: boolean;
   source: "forecast" | "typical";
@@ -43,6 +44,7 @@ type Daily = {
   temperature_2m_max: (number | null)[];
   temperature_2m_min: (number | null)[];
   precipitation_sum: (number | null)[];
+  wind_speed_10m_max?: (number | null)[];
   precipitation_probability_max?: (number | null)[];
   sunshine_duration?: (number | null)[];
 };
@@ -54,6 +56,7 @@ const key = (lat: number, lng: number, date: string) =>
 function toDay(d: Daily, i: number, source: DayWeather["source"], date = d.time[i]!): DayWeather {
   const code = d.weather_code[i] ?? 1;
   const precip = d.precipitation_sum[i] ?? 0;
+  const wind = d.wind_speed_10m_max?.[i];
   const chance = d.precipitation_probability_max?.[i] ?? null;
   const { icon, summary } = describeCode(code);
   const rainy = icon === "rain" || icon === "storm" || precip >= 4 || (chance ?? 0) >= 65;
@@ -65,6 +68,7 @@ function toDay(d: Daily, i: number, source: DayWeather["source"], date = d.time[
     max: d.temperature_2m_max[i] ?? 0,
     min: d.temperature_2m_min[i] ?? 0,
     precip,
+    maxWindMph: wind == null ? null : Math.round(wind),
     rainChance: chance,
     rainy,
     source,
@@ -138,7 +142,7 @@ export async function getTripWeather(
     const end = forecastDates.reduce((a, b) => (a > b ? a : b));
     jobs.push(
       getJson<{ daily: Daily }>(
-        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=auto&start_date=${start}&end_date=${end}`,
+        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&wind_speed_unit=mph&timezone=auto&start_date=${start}&end_date=${end}`,
       ).then(({ daily }) => {
         daily.time.forEach((t, i) => {
           if (!forecastDates.includes(t)) return;
@@ -160,7 +164,7 @@ export async function getTripWeather(
     const end = past.reduce((a, b) => (a > b ? a : b));
     jobs.push(
       getJson<{ daily: Daily }>(
-        `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&start_date=${start}&end_date=${end}`,
+        `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&wind_speed_unit=mph&timezone=auto&start_date=${start}&end_date=${end}`,
       ).then(({ daily }) => {
         typicalDates.forEach((d, j) => {
           const i = daily.time.indexOf(past[j]!);

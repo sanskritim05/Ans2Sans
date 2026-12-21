@@ -26,7 +26,7 @@ import {
 import { toast } from "sonner";
 import { PlaceRow } from "@/components/app/cards";
 import { Timeline } from "@/components/app/Timeline";
-import { CurrentWeather, WeatherChip } from "@/components/app/Weather";
+import { WeatherChip } from "@/components/app/Weather";
 import { Burst } from "@/components/app/whimsy";
 import {
   EmptyState,
@@ -324,7 +324,6 @@ function Itinerary() {
           </Link>
         }
       />
-      {city && <CurrentWeather location={city} className="mb-4" />}
       <div className="flex flex-wrap gap-2">
         <Tag tone="blush">
           <CalendarHeart className="h-3.5 w-3.5" />
@@ -432,6 +431,7 @@ function Itinerary() {
                       dayWeather.max,
                       state.settings.temperatureUnit,
                     )}
+                    {dayWeather.maxWindMph != null && ` · Wind up to ${dayWeather.maxWindMph} mph`}
                     {dayWeather.rainChance != null
                       ? ` · ${dayWeather.rainChance}% chance of rain`
                       : ""}{" "}
