@@ -1,3 +1,5 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { basename } from "node:path";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
@@ -11,6 +13,17 @@ try {
   process.loadEnvFile(".env");
 } catch {
   // No .env file: AI features stay off, everything else works.
+}
+
+// Serve the OCR worker, WebAssembly and language model locally on demand.
+mkdirSync("public/ocr", { recursive: true });
+for (const asset of [
+  "tesseract.js/dist/worker.min.js",
+  "tesseract.js/dist/worker.min.js.LICENSE.txt",
+  "tesseract.js-core/tesseract-core-lstm.wasm.js",
+  "@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
+]) {
+  copyFileSync("node_modules/" + asset, "public/ocr/" + basename(asset));
 }
 
 export default defineConfig({

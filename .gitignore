@@ -30,3 +30,6 @@ dist-ssr
 
 # Vercel local builds and settings
 .vercel/
+
+# Local OCR assets copied from dependencies by Vite
+/public/ocr/
