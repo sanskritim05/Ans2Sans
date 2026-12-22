@@ -2,6 +2,18 @@ import { hasPhoto } from "./checkins";
 import { addDays, diffDays, tripLength } from "./dates";
 import type { Trip } from "./types";
 
+export const TRIP_PLANNING_STEPS = [
+  "Destination",
+  "Dates",
+  "Budget",
+  "Travelers",
+  "Interests",
+  "Preferences",
+  "Must-visit places",
+  "Discover more",
+  "Review",
+];
+
 export type TripPhase = "draft" | "upcoming" | "active" | "past";
 
 export function tripPhase(

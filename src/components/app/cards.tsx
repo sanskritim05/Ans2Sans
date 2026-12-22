@@ -306,7 +306,7 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
           <TripLink
             trip={trip}
             view={view}
-            className={pillButton({ size: "sm", variant: phase === "draft" ? "soft" : "primary" })}
+            className={pillButton({ size: "sm", variant: "primary" })}
           >
             {phase === "draft"
               ? "Continue Planning"
@@ -314,7 +314,7 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
                 ? "Continue Exploring"
                 : phase === "past"
                   ? "View Memories"
-                  : "View Trip"}
+                  : "View itinerary"}
           </TripLink>
           {actions}
         </div>

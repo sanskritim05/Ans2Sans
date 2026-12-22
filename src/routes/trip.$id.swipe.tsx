@@ -1,3 +1,4 @@
+import { TRIP_PLANNING_STEPS } from "@/lib/trip-status";
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { PartyPopper, Heart, Shell } from "lucide-react";
@@ -86,7 +87,7 @@ function Swipe() {
           </span>
         }
       />
-      <Steps current={2} total={3} labels={["Must-visit places", "Discover more", "Review"]} />
+      <Steps current={8} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
       <div className="relative mt-5">
         <Burst trigger={burst} />
         {loading && !recs.length ? (

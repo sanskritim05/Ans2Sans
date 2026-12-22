@@ -174,10 +174,10 @@ it("creates a new trip, resumes it from My Trips, and reaches the optional must-
   fireEvent.click(advance());
   fireEvent.click(screen.getByRole("link", { name: "Exit to My Trips" }));
   fireEvent.click(await screen.findByRole("link", { name: "Continue Planning" }));
-  expect(await screen.findByText(/Step 3 of 6/)).toBeInTheDocument();
+  expect(await screen.findByText(/Step 3 of 9/)).toBeInTheDocument();
   for (const step of ["Travelers", "Interests", "Preferences"]) {
     fireEvent.click(advance());
-    expect(screen.getByText(new RegExp("of 6 · " + step))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp("of 9 · " + step))).toBeInTheDocument();
   }
   const travelOption = (name: RegExp) => screen.getByRole("button", { name });
   for (const label of [/Walking/, /Public transit/, /Car or taxi/]) {
@@ -1749,4 +1749,40 @@ it("saves private preparation items, toggles completion and removes tasks", asyn
   expect(screen.queryByRole("checkbox", { name: "Confirm accommodation" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Remove Pack camera" }));
   expect(screen.queryByRole("checkbox", { name: "Pack camera" })).toBeNull();
+});
+
+it("lets a traveler open a shared trip from My Trips using an invite link", async () => {
+  localStorage.setItem(
+    "ans2sans:v3",
+    JSON.stringify({
+      ...emptyState(),
+      user: { id: "local", name: "Traveler", email: "", avatar: null },
+    }),
+  );
+  visit("/trips");
+  fireEvent.click(await screen.findByRole("button", { name: "Join a trip" }));
+  const field = await screen.findByLabelText("Invite code or link");
+  fireEvent.change(field, { target: { value: "not an invite!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open invitation" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter the invite code");
+  fireEvent.change(field, { target: { value: "https://ans2sans.vercel.app/join/newyo-kwpp" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open invitation" }));
+  expect(await screen.findByRole("heading", { name: "You've been invited!" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Create account" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("NEWYO-KWPP"),
+  );
+});
+
+it("opens the trip actions menu without showing delete and duplicate controls on every card", async () => {
+  seedNYTrip();
+  visit("/trips");
+  expect(screen.queryByRole("button", { name: "Delete trip" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /More actions for/ }));
+  expect(screen.getByRole("button", { name: "Duplicate trip" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delete trip" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Prepare for trip" })).toHaveAttribute(
+    "href",
+    "/trip/ny-trip/prepare",
+  );
 });

@@ -1,3 +1,4 @@
+import { TRIP_PLANNING_STEPS } from "@/lib/trip-status";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { PopupBoard } from "@/components/app/PopupBoard";
 import { toast } from "sonner";
@@ -12,7 +13,6 @@ import { Gem, Heart, Loader2, Plus, Search, Star, X } from "lucide-react";
 import { PlaceRow, PriorityStar } from "@/components/app/cards";
 import {
   Chip,
-  EmptyState,
   Page,
   PageHeader,
   SectionHeading,
@@ -130,32 +130,15 @@ function MustVisit() {
         title="What's on your must-visit list?"
         subtitle={`${city?.name ?? ""} · these get top priority in your plan`}
       />
-      <Steps current={1} total={3} labels={["Must-visit places", "Discover more", "Review"]} />
+      <Steps current={7} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
 
-      {city && nearNYC(city) && (
-        <PopupBoard
-          city={city}
-          start={trip.startDate}
-          end={trip.endDate}
-          onAdd={(p) => {
-            if (selectedIds.has(p.id)) {
-              toast.info("Already selected");
-              return;
-            }
-            add(p, "must");
-            toast.success(`Added ${p.name}`);
-          }}
-        />
-      )}
-      {city && <FilmingBoard trip={trip} onAdd={(p) => add(p, "must")} />}
       <section className="mt-6">
         <SectionHeading title={`Selected (${must.length})`} />
         {must.length === 0 ? (
-          <EmptyState
-            icon={<Star className="h-6 w-6" />}
-            title="No must-visits yet"
-            body="Search below or add from your bucket list. You can also skip this step."
-          />
+          <p className="rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
+            Nothing selected yet. Search for a place you want to visit, or skip if you're open to
+            suggestions.
+          </p>
         ) : (
           <div className="space-y-3">
             {must.map((tp) => {
@@ -306,7 +289,26 @@ function MustVisit() {
         </div>
       </section>
 
-      <div className="fixed inset-x-0 bottom-[calc(74px+env(safe-area-inset-bottom))] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
+      <section className="mt-6">
+        <SectionHeading title="More ways to find places" />
+        {city && nearNYC(city) && (
+          <PopupBoard
+            city={city}
+            start={trip.startDate}
+            end={trip.endDate}
+            onAdd={(p) => {
+              if (selectedIds.has(p.id)) {
+                toast.info("Already selected");
+                return;
+              }
+              add(p, "must");
+              toast.success(`Added ${p.name}`);
+            }}
+          />
+        )}
+        {city && <FilmingBoard trip={trip} onAdd={(p) => add(p, "must")} />}
+      </section>
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
         <div className="mx-auto flex max-w-3xl gap-3">
           <button onClick={go} className={pillButton({ size: "lg", className: "flex-1" })}>
             {must.length ? "Continue to recommendations" : "Skip to recommendations"}

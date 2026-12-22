@@ -114,12 +114,6 @@ export function SideNav() {
       <Link to="/" className="mb-9 px-2" aria-label="Ans2Sans home">
         <Brand />
       </Link>
-      <Link
-        to="/create-trip"
-        className="tap mb-8 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary font-bold text-primary-foreground shadow-soft"
-      >
-        <Plus className="size-5" /> Plan a trip
-      </Link>
       <nav aria-label="Main navigation">
         <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[.16em] text-muted-foreground">
           Your travel space

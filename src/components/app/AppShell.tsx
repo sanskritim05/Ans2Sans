@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from "react";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { GroupSync } from "@/lib/group-sync";
 import { useApp } from "@/lib/store";
 import { placeholderImage } from "@/services/wiki";
 import { BottomNav, SideNav } from "./Nav";
 import { TripNav } from "./TripNav";
+import { Brand } from "./Brand";
 
 const PUBLIC = ["/welcome", "/auth"];
 const FULLSCREEN = ["/welcome", "/auth", "/onboarding"];
@@ -32,6 +33,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       void navigate({ to: "/welcome", search: path !== "/" ? { next: path } : {}, replace: true });
   }, [state.user, isPublic, navigate, path]);
 
+  const planning =
+    path === "/create-trip" || /^\/trip\/[^/]+\/(must-visit|swipe|review)$/.test(path);
   const tripMatch = path.match(
     /^\/trip\/([^/]+)\/(itinerary|map|prepare|budget|group|active|assistant|capsule|scrapbook)$/,
   );
@@ -41,8 +44,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
       <GroupSync />
-      <SideNav />
-      <div className="app-content lg:pl-64">
+      {!planning && <SideNav />}
+      <div className={planning ? "app-content min-h-svh pb-8" : "app-content lg:pl-64"}>
         {state.user?.id === "local" ? (
           <div className="no-print bg-sea-soft px-4 py-2 text-center text-xs font-medium text-sea-strong">
             Guest mode · saved on this device
@@ -52,10 +55,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             Connection unavailable. Changes stay on this device.
           </div>
         ) : null}
+        {planning && path !== "/create-trip" && (
+          <header className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-5 pt-4 sm:px-6 lg:px-8">
+            <Link to="/" aria-label="Ans2Sans home">
+              <Brand />
+            </Link>
+            <Link
+              to="/trips"
+              className="rounded-full border bg-card px-3 py-2 text-xs font-bold text-primary"
+            >
+              Save &amp; exit
+            </Link>
+          </header>
+        )}
         {trip && <TripNav trip={trip} />}
         {children}
       </div>
-      <BottomNav />
+      {!planning && <BottomNav />}
     </>
   );
 }

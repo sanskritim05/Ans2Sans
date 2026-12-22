@@ -83,6 +83,25 @@ function Join() {
             <Loader2 className="h-8 w-8 animate-spin" />
             Opening your invite…
           </div>
+        ) : doc.isError ? (
+          <div className="p-8 text-center">
+            <h1 className="text-2xl font-semibold">Couldn't connect to the server</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Your invitation hasn't been rejected. Try again when the server is reachable.
+            </p>
+            <button
+              onClick={() => void doc.refetch()}
+              className={pillButton({ className: "mt-5 w-full" })}
+            >
+              Try again
+            </button>
+            <Link
+              to="/trips"
+              className={pillButton({ variant: "ghost", className: "mt-2 w-full" })}
+            >
+              Back to My Trips
+            </Link>
+          </div>
         ) : !trip ? (
           <div className="p-8 text-center">
             <Logo size="lg" />

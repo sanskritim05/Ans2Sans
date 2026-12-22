@@ -57,7 +57,7 @@ function Prepare() {
 
   return (
     <Page wide>
-      <PageHeader title="Ready for takeoff?" subtitle={destination} backTo="/trips" />
+      <PageHeader title="Prepare for your trip" subtitle={destination} back={false} />
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(280px,.52fr)]">
         <div>
           <section className="rounded-3xl bg-sea-strong p-6 text-white sm:p-8">

@@ -126,10 +126,9 @@ function Explore() {
         ))}
       </div>
 
-      {(!query || /^(?:nyc |new york )?pop[ -]?ups?$/.test(query)) && (
-        <PopupBoard key={query} initialOpen={!!initial.popups || !!query} />
+      {(initial.popups || /^(?:nyc |new york )?pop[ -]?ups?$/.test(query)) && (
+        <PopupBoard key={query} initialOpen />
       )}
-      {!query && <FilmingBoard />}
       <VenueResults
         search={venues}
         initialAddress={q === initial.q ? initial.address : undefined}
@@ -242,7 +241,7 @@ function Explore() {
       {filteredCities.length > 0 && (
         <section className="mt-8">
           <SectionHeading
-            title={query ? "Cities you've explored" : "Recently explored"}
+            title={query ? "Matching destinations" : "Recently explored"}
             action={
               <Link
                 to="/bucket-list"
@@ -270,6 +269,13 @@ function Explore() {
         </section>
       )}
 
+      {!query && !cat && (
+        <section className="mt-8">
+          <SectionHeading title="More ways to explore" />
+          {!initial.popups && <PopupBoard />}
+          <FilmingBoard />
+        </section>
+      )}
       {!query && gems.length > 0 && (
         <section className="mt-10">
           <SectionHeading

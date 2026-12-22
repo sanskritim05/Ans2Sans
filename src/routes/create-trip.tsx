@@ -1,3 +1,4 @@
+import { TRIP_PLANNING_STEPS } from "@/lib/trip-status";
 import { VenueResults } from "@/components/app/VenueResults";
 import { useVenues } from "@/lib/use-venues";
 import { toast } from "sonner";
@@ -90,7 +91,6 @@ export const Route = createFileRoute("/create-trip")({
   component: CreateTrip,
 });
 
-const LABELS = ["Destination", "Dates", "Budget", "Travelers", "Interests", "Preferences"];
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "KRW", "CAD", "AUD"];
 
 function CreateTrip() {
@@ -188,33 +188,30 @@ function CreateTrip() {
   return (
     <Page>
       <PageHeader
-        title={trip.status === "draft" ? "Plan a New Trip" : "Edit trip"}
+        title={trip.status === "draft" ? "Plan your trip" : "Edit trip"}
         subtitle={
           trip.status === "draft" ? "Draft saved automatically" : "Changes save automatically"
         }
         back={false}
         action={
-          <Link to="/trips" className={pillButton({ variant: "outline", size: "sm" })}>
-            Exit to My Trips
+          <Link
+            to="/trips"
+            aria-label="Exit to My Trips"
+            className={pillButton({ variant: "ghost", size: "sm" })}
+          >
+            Save &amp; exit
           </Link>
         }
       />
       <div className="journal-card rounded-2xl p-4 sm:p-5">
-        <Steps current={step} total={6} labels={LABELS} />
-        <div className="mt-3 hidden grid-cols-6 gap-1 text-center text-xs font-bold sm:grid">
-          {LABELS.map((label, i) => (
-            <span key={label} className={i + 1 === step ? "text-primary" : "text-muted-foreground"}>
-              {label}
-            </span>
-          ))}
-        </div>
+        <Steps current={step} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
       </div>
       <div
         ref={stepPanel}
         key={step}
         tabIndex={-1}
         role="group"
-        aria-label={`Step ${step} of 6: ${LABELS[step - 1]}`}
+        aria-label={`Step ${step} of ${TRIP_PLANNING_STEPS.length}: ${TRIP_PLANNING_STEPS[step - 1]}`}
         className="journal-card page-enter mt-5 space-y-5 rounded-3xl p-4 outline-none sm:p-7"
       >
         {step === 1 && <StepDestination trip={trip} set={set} />}
@@ -239,7 +236,7 @@ function CreateTrip() {
         )}
         {step === 6 && <StepPrefs trip={trip} set={set} />}
       </div>
-      <div className="fixed inset-x-0 bottom-[calc(74px+env(safe-area-inset-bottom))] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
         {step === 6 && !canNext && (
           <p role="status" className="mb-2 text-center text-sm">
             Choose at least one option under Getting around.
@@ -333,7 +330,7 @@ function StepDestination({ trip, set }: StepProps) {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search cities, stores, cafés or landmarks"
+          placeholder="Search a city or place"
           disabled={busy !== null}
           aria-label="Search destinations"
           className={`${inputCls} pl-12`}
@@ -343,6 +340,20 @@ function StepDestination({ trip, set }: StepProps) {
         <p role="status" className="text-sm text-muted-foreground">
           Type at least 2 characters to search, then select a city or place.
         </p>
+      )}
+      {!query && !list.length && !trip.cityId && (
+        <div className="flex flex-wrap items-center gap-2">
+          {["Paris", "New York", "Tokyo"].map((city) => (
+            <button
+              type="button"
+              key={city}
+              onClick={() => setQ(city)}
+              className="rounded-full border bg-background px-3 py-2 text-xs font-bold hover:border-primary"
+            >
+              {city}
+            </button>
+          ))}
+        </div>
       )}
       {query.length >= 2 && (
         <div className="rounded-3xl bg-card p-3 shadow-soft">
