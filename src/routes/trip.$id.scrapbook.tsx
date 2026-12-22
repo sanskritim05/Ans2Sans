@@ -3,7 +3,7 @@ import { BookTools, Decorations } from "@/components/app/BookDecor";
 import { template, defaultTemplates } from "@/lib/book-design";
 import type { BookDesign, BookPiece } from "@/lib/types";
 import { hasPhoto, testPhotos } from "@/lib/checkins";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -13,6 +13,12 @@ import {
   ChevronRight,
   Download,
   Palette,
+  Images,
+  Sticker,
+  Type,
+  PenLine,
+  Undo2,
+  Redo2,
   Share2,
   Trash2,
   Plane,
@@ -76,6 +82,10 @@ type PageDef = {
   photos?: Photo[];
 };
 
+const tools = { Design: Palette, Photos: Images, Stickers: Sticker, Letters: Type, Notes: PenLine };
+type Tool = keyof typeof tools;
+type Snapshot = { book: Scrapbook; index: number; tool: Tool };
+
 function ScrapbookPage() {
   const { id } = Route.useParams();
   const { getTrip, updateTrip, today } = useApp();
@@ -97,6 +107,24 @@ function ScrapbookPage() {
   const [pageIdx, setPageIdx] = useState(0);
   const [selected, select] = useState("");
   const [editing, setEditing] = useState(false);
+  const [tool, setTool] = useState<Tool>("Design");
+  const [past, setPast] = useState<Snapshot[]>([]);
+  const [future, setFuture] = useState<Snapshot[]>([]);
+  // An uploaded sticker may finish after other edits. Undo should only remove the upload.
+  const latestBook = useRef<Scrapbook | null>(null);
+  useEffect(() => {
+    latestBook.current = trip?.scrapbook ?? null;
+  }, [trip?.scrapbook]);
+  const lastEdit = useRef({ key: "", time: 0 });
+  useEffect(() => {
+    setPast([]);
+    setFuture([]);
+    select("");
+    setPageIdx(0);
+    setEditing(false);
+    setTool("Design");
+    lastEdit.current = { key: "", time: 0 };
+  }, [id, testing]);
   const released = testing || (!!trip && isScrapbookReleased(trip, today));
 
   useEffect(() => {
@@ -130,11 +158,13 @@ function ScrapbookPage() {
   }
   const sb = trip.scrapbook ?? assembleScrapbook(trip);
   const theme = THEMES[sb.theme];
-  const set = (patch: Partial<Scrapbook>) =>
+  const set = (patch: Partial<Scrapbook>, group = "") => {
+    remember(group);
     updateBook((t) => ({
       ...t,
       scrapbook: { ...(t.scrapbook ?? assembleScrapbook(t)), ...patch },
     }));
+  };
   const byId = Object.fromEntries(trip.photos.map((p) => [p.id, p]));
   const ordered = [
     ...sb.order.map((pid) => byId[pid]).filter((p): p is Photo => !!p),
@@ -148,7 +178,47 @@ function ScrapbookPage() {
       pages.push({ key: `day${di}-${i}`, kind: "day", day: di, photos: ps.slice(i, i + 4) });
   });
   pages.push({ key: "map", kind: "map" }, { key: "closing", kind: "closing" });
-  const page = pages[Math.min(pageIdx, pages.length - 1)]!;
+  const index = Math.min(pageIdx, pages.length - 1);
+  const page = pages[index]!;
+  const go = (i: number) => {
+    select("");
+    setPageIdx(i);
+  };
+  const snapshot = { book: sb, index, tool };
+  function remember(group = "") {
+    const key = group && page.key + ":" + group;
+    const time = Date.now();
+    if (!key || key !== lastEdit.current.key || time - lastEdit.current.time > 700) {
+      const before = { ...snapshot, book: latestBook.current ?? sb };
+      setPast((items) => [...items.slice(-29), before]);
+    }
+    lastEdit.current = { key, time };
+    setFuture([]);
+  }
+  function restore(undo: boolean) {
+    const target = (undo ? past : future).at(-1);
+    if (!target) return;
+    lastEdit.current = { key: "", time: 0 };
+    setPast(undo ? past.slice(0, -1) : [...past, snapshot]);
+    setFuture(undo ? [...future, snapshot] : future.slice(0, -1));
+    updateBook((t) => ({ ...t, scrapbook: target.book }));
+    go(target.index);
+    setTool(target.tool);
+  }
+  const pageName = (pg: PageDef) => {
+    if (pg.kind === "cover") return "Cover";
+    if (pg.kind === "map") return "Trip map";
+    if (pg.kind === "closing") return "Highlights";
+    const day = pg.day ?? 0;
+    const sameDay = pages.filter((other) => other.day === day);
+    return (
+      "Day " +
+      (day + 1) +
+      " · " +
+      formatShort(trip.days[day]?.date ?? trip.startDate) +
+      (sameDay.length > 1 ? " (" + (sameDay.indexOf(pg) + 1) + "/" + sameDay.length + ")" : "")
+    );
+  };
   const designOf = (pg: PageDef) =>
     sb.designs?.[pg.key] ??
     (pg.kind === "map"
@@ -157,7 +227,8 @@ function ScrapbookPage() {
           defaultTemplates[pages.indexOf(pg) % defaultTemplates.length]!,
           pg.kind === "cover",
         ));
-  const editPage = (fn: (d: BookDesign) => BookDesign, applyTemplate = false) =>
+  const editPage = (fn: (d: BookDesign) => BookDesign, applyTemplate = false, group = "") => {
+    remember(group);
     updateBook((t) => {
       const book = t.scrapbook ?? assembleScrapbook(t);
       const designs = book.designs ?? {};
@@ -172,8 +243,9 @@ function ScrapbookPage() {
         },
       };
     });
-  const change = (design: BookDesign, applyTemplate = false) =>
-    editPage(() => design, applyTemplate);
+  };
+  const change = (design: BookDesign, applyTemplate = false, group = "") =>
+    editPage(() => design, applyTemplate, group);
   const append = (piece: BookPiece) => editPage((d) => ({ ...d, pieces: [...d.pieces, piece] }));
   const visited = trip.days
     .flatMap((d) => d.activities)
@@ -182,11 +254,13 @@ function ScrapbookPage() {
     .filter((s) => s.place);
 
   const layoutOf = (pg: PageDef) => sb.layouts?.[pg.key] ?? "template";
+  const dayPhotos = ordered.filter((p) => p.day === page.day);
   const movePhoto = (pid: string, dir: -1 | 1) => {
-    const arr = ordered.map((p) => p.id);
+    const arr = [...new Set([...sb.order, ...ordered.map((p) => p.id)])];
     const i = arr.indexOf(pid);
-    const j = i + dir;
-    if (j < 0 || j >= arr.length) return;
+    const neighbor = dayPhotos[dayPhotos.findIndex((p) => p.id === pid) + dir];
+    if (!neighbor) return;
+    const j = arr.indexOf(neighbor.id);
     [arr[i], arr[j]] = [arr[j]!, arr[i]!];
     set({ order: arr });
   };
@@ -221,7 +295,12 @@ function ScrapbookPage() {
           editing={interactive && editing}
           design={design}
           selected={selected}
-          select={select}
+          select={(pieceId) => {
+            select(pieceId);
+            setTool(
+              design.pieces.find((piece) => piece.id === pieceId)?.letter ? "Letters" : "Stickers",
+            );
+          }}
           change={change}
         />
         <span className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm" aria-hidden />
@@ -301,7 +380,7 @@ function ScrapbookPage() {
               <p className="mt-6 max-w-sm font-script text-2xl">
                 {sb.notes["closing"] ?? "What an adventure."}
               </p>
-              <div className="mt-6 flex gap-3 text-primary" aria-hidden>
+              <div className="mt-6 flex flex-wrap justify-center gap-3 text-primary" aria-hidden>
                 {STICKERS.slice(0, 4).map((Icon, i) => (
                   <Icon
                     key={i}
@@ -318,224 +397,350 @@ function ScrapbookPage() {
   };
 
   return (
-    <Page wide>
-      <div className="no-print">
-        <PageHeader
-          title={testing ? "Scrapbook preview" : "Digital Scrapbook"}
-          subtitle={`${city?.name} · ${ordered.length} photos`}
-          action={
-            <button
-              onClick={() => setEditing(!editing)}
-              className={pillButton({ variant: editing ? "dark" : "outline", size: "sm" })}
-            >
-              <Palette className="h-4 w-4" />
-              {editing ? "Done" : "Customize"}
-            </button>
-          }
-        />
-      </div>
-      {testing && (
-        <p className="mb-4 rounded-2xl bg-secondary p-3 text-sm">
-          Private test photos and edits stay separate from your real scrapbook. Each photo leaves
-          this preview on its planned day.
-        </p>
+    <Page wide className={editing ? "max-lg:px-3 max-lg:pt-2" : ""}>
+      {editing ? (
+        <div className="no-print mb-3 flex items-center gap-2 text-xs font-bold">
+          <span className="mr-auto text-muted-foreground">
+            {testing ? "Preview · " : ""}Auto-saves
+          </span>
+          <button
+            disabled={!past.length}
+            onClick={() => restore(true)}
+            className="flex items-center gap-1 py-2 disabled:opacity-40"
+          >
+            <Undo2 size={16} /> Undo
+          </button>
+          <button
+            disabled={!future.length}
+            onClick={() => restore(false)}
+            className="flex items-center gap-1 py-2 disabled:opacity-40"
+          >
+            <Redo2 size={16} /> Redo
+          </button>
+          <button
+            className={pillButton({ size: "sm" })}
+            onClick={() => {
+              select("");
+              setEditing(false);
+            }}
+          >
+            Done
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="no-print">
+            <PageHeader
+              title={testing ? "Scrapbook preview" : "Digital Scrapbook"}
+              subtitle={`${city?.name} · ${ordered.length} photos`}
+              action={
+                <button
+                  onClick={() => setEditing(true)}
+                  className={pillButton({ variant: "dark", size: "sm" })}
+                >
+                  <Palette className="h-4 w-4" />
+                  Customize
+                </button>
+              }
+            />
+          </div>
+          {testing && (
+            <p className="mb-4 rounded-2xl bg-secondary p-3 text-sm">
+              Private test photos and edits stay separate from your real scrapbook. Each photo
+              leaves this preview on its planned day.
+            </p>
+          )}
+        </>
       )}
-      <div className={cn("no-print", editing && "lg:grid lg:grid-cols-2 lg:items-start lg:gap-5")}>
-        <div className={cn("min-w-0", editing && "lg:sticky lg:top-6")}>
-          {renderPage(page, true)}
-
-          <div className="no-print mt-4 flex items-center justify-between">
+      <div className={cn("no-print", editing && "lg:grid lg:grid-cols-2 lg:items-start lg:gap-6")}>
+        <div className={cn("min-w-0", editing && "lg:sticky lg:top-4")}>
+          <nav
+            aria-label="Scrapbook pages"
+            className="mx-auto mb-3 flex items-center justify-between max-w-[38rem] gap-2"
+          >
             <button
               aria-label="Previous page"
-              disabled={pageIdx === 0}
-              onClick={() => {
-                select("");
-                setPageIdx((i) => i - 1);
-              }}
+              disabled={!index}
+              onClick={() => go(index - 1)}
               className={pillButton({ variant: "outline", size: "icon" })}
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft size={18} />
             </button>
-            <div className="flex flex-wrap justify-center gap-1.5 px-2">
-              {pages.map((p, i) => (
-                <button
-                  key={p.key}
-                  aria-label={`Page ${i + 1}`}
-                  onClick={() => {
-                    select("");
-                    setPageIdx(i);
-                  }}
-                  className={cn(
-                    "h-2 rounded-full transition-all",
-                    i === pageIdx ? "w-6 bg-primary" : "w-2 bg-border",
-                  )}
-                />
+            <select
+              aria-label="Scrapbook page"
+              className="min-w-0 rounded-xl bg-card p-2 text-center text-sm font-bold"
+              value={index}
+              onChange={(e) => go(+e.target.value)}
+            >
+              {pages.map((pg, i) => (
+                <option key={pg.key} value={i}>
+                  {i + 1} of {pages.length} · {pageName(pg)}
+                </option>
               ))}
-            </div>
+            </select>
             <button
               aria-label="Next page"
-              disabled={pageIdx >= pages.length - 1}
-              onClick={() => {
-                select("");
-                setPageIdx((i) => i + 1);
-              }}
+              disabled={index === pages.length - 1}
+              onClick={() => go(index + 1)}
               className={pillButton({ variant: "outline", size: "icon" })}
             >
-              <ChevronRight className="h-5 w-5" />
+              <ChevronRight size={18} />
             </button>
-          </div>
+          </nav>
+          <div className={editing ? "book-workspace" : ""}>{renderPage(page, true)}</div>
         </div>
         {editing && (
-          <BookTools
-            key={page.key}
-            design={designOf(page)}
-            selected={selected}
-            select={select}
-            change={change}
-            append={append}
-            tripId={id}
-            cover={page.kind === "cover"}
-          />
+          <section className="mt-4 rounded-3xl bg-card p-3 lg:p-4 shadow-soft lg:mt-0">
+            <div
+              role="group"
+              aria-label="Editing tools"
+              className="grid grid-cols-5 rounded-2xl bg-secondary p-1 mb-4"
+            >
+              {(Object.keys(tools) as Tool[]).map((name) => {
+                const Icon = tools[name];
+                return (
+                  <button
+                    key={name}
+                    aria-pressed={tool === name}
+                    onClick={() => {
+                      select("");
+                      setTool(name);
+                    }}
+                    className="flex flex-col items-center gap-1 py-2 text-[11px] sm:text-xs font-bold rounded-xl aria-pressed:bg-card aria-pressed:text-primary-strong aria-pressed:shadow-sm"
+                  >
+                    <Icon size={18} />
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="space-y-4">
+              {tool === "Notes" ? (
+                <>
+                  {page.kind === "cover" && (
+                    <label className="block">
+                      <span className="mb-1 block text-sm font-bold">Scrapbook title</span>
+                      <input
+                        className={inputCls}
+                        value={sb.title}
+                        onChange={(e) => set({ title: e.target.value }, "title")}
+                      />
+                    </label>
+                  )}{" "}
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-bold">Note on this page</span>
+                    <input
+                      className={inputCls}
+                      placeholder="Write something sweet…"
+                      value={sb.notes[page.key] ?? ""}
+                      onChange={(e) =>
+                        set({ notes: { ...sb.notes, [page.key]: e.target.value } }, "note")
+                      }
+                    />
+                  </label>
+                </>
+              ) : tool === "Photos" ? (
+                <div className="space-y-3">
+                  {page.kind === "cover" ? (
+                    <>
+                      <p className="text-sm font-bold">
+                        {ordered.length
+                          ? "Pick a cover photo"
+                          : "Add photos to visited stops to start your scrapbook."}
+                      </p>
+                      <div className="grid grid-cols-4 gap-2 max-h-60 overflow-auto p-1">
+                        {ordered.map((p, i) => (
+                          <button
+                            key={p.id}
+                            aria-label={"Use photo " + (i + 1) + " as cover"}
+                            aria-pressed={cover?.id === p.id}
+                            onClick={() => set({ coverPhotoId: p.id })}
+                            className="rounded-xl aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2"
+                          >
+                            <img
+                              src={p.src}
+                              alt=""
+                              className="w-full aspect-square object-cover rounded-xl"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                      {cover && (
+                        <label className="block text-sm font-bold">
+                          Photo caption
+                          <input
+                            className={inputCls}
+                            value={sb.captions[cover.id] ?? cover.caption}
+                            onChange={(e) =>
+                              set(
+                                { captions: { ...sb.captions, [cover.id]: e.target.value } },
+                                "caption" + cover.id,
+                              )
+                            }
+                          />
+                        </label>
+                      )}
+                    </>
+                  ) : page.kind === "day" ? (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Edit captions here. Use the arrows to reorder photos within this day.
+                      </p>
+                      <ul className="space-y-2">
+                        {page.photos?.map((p) => (
+                          <li
+                            key={p.id}
+                            className="flex gap-2 items-center rounded-2xl bg-secondary p-2"
+                          >
+                            <img src={p.src} alt="" className="size-16 rounded-xl object-cover" />
+                            <div className="min-w-0 flex-1">
+                              <input
+                                aria-label="Caption"
+                                placeholder="Add a caption…"
+                                className="w-full rounded-xl bg-card px-3 py-2 text-sm"
+                                value={sb.captions[p.id] ?? p.caption}
+                                onChange={(e) =>
+                                  set(
+                                    { captions: { ...sb.captions, [p.id]: e.target.value } },
+                                    "caption" + p.id,
+                                  )
+                                }
+                              />
+                              <div className="flex items-center gap-1 text-xs font-bold">
+                                <button
+                                  aria-label="Move earlier"
+                                  disabled={dayPhotos[0] === p}
+                                  onClick={() => movePhoto(p.id, -1)}
+                                  className="p-2 disabled:opacity-30"
+                                >
+                                  <ArrowLeft size={16} />
+                                </button>
+                                <button
+                                  aria-label="Move later"
+                                  disabled={dayPhotos.at(-1) === p}
+                                  onClick={() => movePhoto(p.id, 1)}
+                                  className="p-2 disabled:opacity-30"
+                                >
+                                  <ArrowRight size={16} />
+                                </button>
+                                <button
+                                  aria-label="Use as cover"
+                                  aria-pressed={cover === p}
+                                  onClick={() => set({ coverPhotoId: p.id })}
+                                >
+                                  {cover === p ? "On cover" : "Set cover"}
+                                </button>
+                                <button
+                                  aria-label="Remove from scrapbook"
+                                  onClick={() => set({ removed: [...sb.removed, p.id] })}
+                                  className="ml-auto p-2 text-destructive"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="text-sm">
+                      Choose a day to edit captions or{" "}
+                      <button className="underline font-bold" onClick={() => go(0)}>
+                        go to the cover
+                      </button>{" "}
+                      to pick its photo.
+                    </p>
+                  )}
+                  {sb.removed.length > 0 && (
+                    <button
+                      onClick={() => set({ removed: [] })}
+                      className="mt-2 text-xs font-bold text-primary-strong underline"
+                    >
+                      Restore {sb.removed.length} removed photo(s)
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <BookTools
+                  tool={tool}
+                  key={page.key}
+                  design={designOf(page)}
+                  selected={selected}
+                  select={select}
+                  change={change}
+                  append={append}
+                  tripId={id}
+                  cover={page.kind === "cover"}
+                />
+              )}
+              {tool === "Design" && (
+                <>
+                  {" "}
+                  <div>
+                    <p className="mb-2 text-sm font-bold">Paper color · whole book</p>
+                    <div className="flex flex-wrap gap-2">
+                      {(Object.keys(THEMES) as ScrapbookTheme[]).map((t) => (
+                        <Chip key={t} selected={sb.theme === t} onClick={() => set({ theme: t })}>
+                          {THEMES[t].label}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                  {page.kind === "day" && (
+                    <div>
+                      <p className="mb-2 text-sm font-bold">Layout for this page</p>
+                      <div className="flex flex-wrap gap-2">
+                        {LAYOUTS.map((l) => (
+                          <Chip
+                            key={l.k}
+                            selected={layoutOf(page) === l.k}
+                            onClick={() =>
+                              set({ layouts: { ...(sb.layouts ?? {}), [page.key]: l.k } })
+                            }
+                          >
+                            {l.label}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
         )}
       </div>
       <div className="hidden print:block">{pages.map((pg) => renderPage(pg))}</div>
-      <div className="no-print mt-4 flex gap-3">
-        <button
-          onClick={() => window.print()}
-          className={pillButton({ variant: "outline", size: "lg", className: "flex-1" })}
-        >
-          <Download className="h-4 w-4" />
-          Download
-        </button>
-        {!testing && (
-          <button
-            onClick={() => void share()}
-            className={pillButton({ size: "lg", className: "flex-1" })}
-          >
-            <Share2 className="h-4 w-4" />
-            Share
-          </button>
-        )}
-      </div>
-
-      {editing && (
-        <section className="no-print mt-6 space-y-5 rounded-3xl bg-card p-5 shadow-soft animate-in fade-in slide-in-from-bottom-2">
-          <label className="block">
-            <span className="mb-1 block text-sm font-bold">Scrapbook title</span>
-            <input
-              className={inputCls}
-              value={sb.title}
-              onChange={(e) => set({ title: e.target.value })}
-            />
-          </label>
-          <div>
-            <p className="mb-2 text-sm font-bold">Paper color</p>
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(THEMES) as ScrapbookTheme[]).map((t) => (
-                <Chip key={t} selected={sb.theme === t} onClick={() => set({ theme: t })}>
-                  {THEMES[t].label}
-                </Chip>
-              ))}
-            </div>
-          </div>
-          {page.kind === "day" && (
-            <div>
-              <p className="mb-2 text-sm font-bold">Layout for this page</p>
-              <div className="flex flex-wrap gap-2">
-                {LAYOUTS.map((l) => (
-                  <Chip
-                    key={l.k}
-                    selected={layoutOf(page) === l.k}
-                    onClick={() => set({ layouts: { ...(sb.layouts ?? {}), [page.key]: l.k } })}
-                  >
-                    {l.label}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-          )}
-          <label className="block">
-            <span className="mb-1 block text-sm font-bold">Note on this page</span>
-            <input
-              className={inputCls}
-              placeholder="Write something sweet…"
-              value={sb.notes[page.key] ?? ""}
-              onChange={(e) => set({ notes: { ...sb.notes, [page.key]: e.target.value } })}
-            />
-          </label>
-          <div>
-            <p className="mb-2 text-sm font-bold">Photos</p>
-            <ul className="space-y-2">
-              {ordered.map((p) => (
-                <li key={p.id} className="flex items-center gap-2 rounded-2xl bg-secondary p-2">
-                  <img src={p.src} alt="" className="h-12 w-12 rounded-xl object-cover" />
-                  <input
-                    aria-label="Caption"
-                    className="h-10 min-w-0 flex-1 rounded-xl border bg-card px-3 text-sm"
-                    value={sb.captions[p.id] ?? p.caption}
-                    onChange={(e) => set({ captions: { ...sb.captions, [p.id]: e.target.value } })}
-                  />
-                  <button
-                    aria-label="Use as cover"
-                    onClick={() => set({ coverPhotoId: p.id })}
-                    className={cn(
-                      "rounded-full px-2 py-1 text-[10px] font-extrabold",
-                      sb.coverPhotoId === p.id ? "bg-primary text-primary-foreground" : "bg-card",
-                    )}
-                  >
-                    Cover
-                  </button>
-                  <button
-                    aria-label="Move earlier"
-                    onClick={() => movePhoto(p.id, -1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-card"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    aria-label="Move later"
-                    onClick={() => movePhoto(p.id, 1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-card"
-                  >
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    aria-label="Remove from scrapbook"
-                    onClick={() => set({ removed: [...sb.removed, p.id] })}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-card text-sea"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {sb.removed.length > 0 && (
+      {!editing && (
+        <>
+          {" "}
+          <div className="no-print mt-4 flex gap-3">
+            <button
+              onClick={() => window.print()}
+              className={pillButton({ variant: "outline", size: "lg", className: "flex-1" })}
+            >
+              <Download className="h-4 w-4" />
+              Download
+            </button>
+            {!testing && (
               <button
-                onClick={() => set({ removed: [] })}
-                className="mt-2 text-xs font-bold text-primary-strong underline"
+                onClick={() => void share()}
+                className={pillButton({ size: "lg", className: "flex-1" })}
               >
-                Restore {sb.removed.length} removed photo(s)
+                <Share2 className="h-4 w-4" />
+                Share
               </button>
             )}
           </div>
-          <button
-            onClick={() => {
-              set({});
-              toast.success("Scrapbook saved");
-              setEditing(false);
-            }}
-            className={pillButton({ className: "w-full" })}
-          >
-            Save changes
-          </button>
-        </section>
+          <div className="no-print mt-4">
+            <EstimateNote>
+              Download opens your browser's print dialog. Choose "Save as PDF" to keep a copy of
+              every page.
+            </EstimateNote>
+          </div>
+        </>
       )}
-      <div className="no-print mt-4">
-        <EstimateNote>
-          Download opens your browser's print dialog. Choose "Save as PDF" to keep a copy of every
-          page.
-        </EstimateNote>
-      </div>
     </Page>
   );
 }

@@ -1588,22 +1588,28 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     expect(checked().style.bottom).toBe("");
     click("Fit to bottom left");
     expect(checked()).toHaveStyle({ width: "35%", bottom: "0px" });
+    click("Design");
     click("Blue camera roll");
     expect(
       screen.getByRole("button", { name: "Select Blue gingham corner" }).querySelector("img"),
     ).toHaveStyle({ transform: "scaleY(-1)" });
-    click("Stars & flowers");
+    click("Stickers");
+    fireEvent.change(screen.getByLabelText("Sticker collection"), {
+      target: { value: "Stars & flowers" },
+    });
     expect(screen.getByText("Pink hibiscus")).toBeInTheDocument();
     click("Add Pink hibiscus");
-    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Pink hibiscus");
+    expect(screen.getByLabelText("Selected decoration")).toHaveDisplayValue(/Pink hibiscus/);
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Pink hibiscus" }), {
       key: "ArrowRight",
     });
     fireEvent.change(screen.getByLabelText("Rotate"), { target: { value: "35" } });
+    click("Design");
     click("Film negatives");
     const cover = () => read().trips[0].scrapbook.designs.cover;
     expect(cover().frame).toBe("film");
     expect(cover().pieces.at(-1)).toMatchObject({ x: 51, angle: 35 });
+    click("Stickers");
     const file = new File(["test"], "ticket.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Upload a sticker"), { target: { files: [file] } });
     await screen.findByRole("button", { name: "Select ticket.png" });
@@ -1616,7 +1622,7 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     click("Select ticket.png");
     click("Remove decoration");
     expect(cover().pieces).toHaveLength(4);
-    click("Bubble letters & numbers");
+    click("Letters");
     click("Add letter N");
     click("Cherry red");
     click("Add number 2");
@@ -1624,6 +1630,7 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
       { letter: "N", ink: "wine" },
       { letter: "2", ink: "wine" },
     ]);
+    click("Design");
     click("Vinyl & burgundy");
     expect(cover().frame).toBe("merlot");
     expect(
@@ -1634,17 +1641,37 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     fireEvent.change(search, { target: { value: "NYC" } });
     click("Yellow cab");
     expect(cover().frame).toBe("cab");
-    click("New York");
+    click("Stickers");
+    fireEvent.change(screen.getByLabelText("Sticker collection"), {
+      target: { value: "New York" },
+    });
     click("Add Yellow taxi");
     fireEvent.change(screen.getByLabelText("Size"), { target: { value: "31" } });
-    fireEvent.change(search, { target: { value: "Monet" } });
+    click("Design");
+    fireEvent.change(screen.getByLabelText("Search templates"), { target: { value: "Monet" } });
     click("Monet’s garden");
+    expect(cover().frame).toBe("garden");
+    click("Undo");
+    expect(cover().frame).toBe("cab");
+    click("Redo");
     expect(cover().frame).toBe("garden");
     expect(cover().pieces.at(-1)).toMatchObject({ clipping: "City cab", size: 31 });
     expect(screen.getByLabelText("Select Yellow taxi").querySelector("image")).toHaveAttribute(
       "href",
       "/scrapbook/sheets/34.jpg",
     );
+    click("Notes");
+    expect(screen.queryByLabelText("Search templates")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Scrapbook title"), {
+      target: { value: "Our city break" },
+    });
+    expect(read().trips[0].scrapbook.title).toBe("Our city break");
+    const picker = screen.getByLabelText("Scrapbook page") as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: String(picker.options.length - 1) } });
+    expect(picker).toHaveDisplayValue(/Highlights/);
+    expect(screen.queryByLabelText("Scrapbook title")).toBeNull();
+    click("Done");
+    expect(screen.getByRole("button", { name: "Customize" })).toBeInTheDocument();
   } finally {
     compress.mockRestore();
   }
@@ -1701,7 +1728,9 @@ it("previews a future stop photo without checking in or changing the real scrapb
     fireEvent.click(screen.getByRole("button", { name: "Customize" }));
     fireEvent.click(screen.getByRole("button", { name: "Film negatives" }));
     expect(read().testScrapbook.designs["day0-0"].frame).toBe("film");
+    fireEvent.click(screen.getByRole("button", { name: "Photos" }));
     fireEvent.change(screen.getByLabelText("Caption"), { target: { value: "Best day ever" } });
+    fireEvent.click(screen.getByRole("button", { name: "Design" }));
     fireEvent.click(screen.getByRole("button", { name: "Collage" }));
     fireEvent.click(screen.getByRole("button", { name: "Midnight disco" }));
     expect(screen.getByRole("button", { name: "Template layout" })).toHaveAttribute(

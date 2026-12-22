@@ -688,3 +688,30 @@
   width: 43%;
   transform: rotate(15deg);
 }
+
+.book-workspace .print-page {
+  max-width: clamp(14rem, 35svh, 26rem);
+  padding: 4%;
+}
+@media (min-width: 64rem) {
+  .book-workspace .print-page {
+    max-width: clamp(20rem, 52svh, 38rem);
+  }
+}
+@container (width < 300px) {
+  .book-workspace .journal-cover-copy h2,
+  .book-workspace h3,
+  .book-workspace h3 span,
+  .book-workspace .text-3xl,
+  .book-workspace .text-2xl {
+    font-size: 6cqw;
+    line-height: 1.15;
+  }
+  .book-workspace ul {
+    font-size: 4cqw;
+    margin-top: 2cqw;
+  }
+  .book-workspace .mt-6 {
+    margin-top: 4cqw;
+  }
+}

@@ -26,7 +26,7 @@ type Props = {
   design: BookDesign;
   selected: string;
   select: (id: string) => void;
-  change: (design: BookDesign, applyTemplate?: boolean) => void;
+  change: (design: BookDesign, applyTemplate?: boolean, group?: string) => void;
 };
 export function Decorations({
   design,
@@ -145,13 +145,13 @@ const categories = {
   "Paper & tape": [8, 9, 10, 20, 23, 24, 25, 27],
   "Music & cameras": [12, 13, 22],
   Animals: [14, 15, 17, 28, 29, 30, 31],
-  "Bubble letters & numbers": [],
   "New York": sheetPieces(clippingGroups["New York"]),
   "Garden & sea": sheetPieces(clippingGroups["Garden & sea"]),
   "Art & night skies": sheetPieces(clippingGroups["Paint & stars"]),
   "Vintage keepsakes": sheetPieces(clippingGroups.Vintage),
 };
 export function BookTools({
+  tool,
   design,
   selected,
   select,
@@ -159,7 +159,12 @@ export function BookTools({
   cover,
   tripId,
   append,
-}: Props & { cover: boolean; tripId: string; append: (piece: BookPiece) => void }) {
+}: Props & {
+  tool: "Design" | "Stickers" | "Letters";
+  cover: boolean;
+  tripId: string;
+  append: (piece: BookPiece) => void;
+}) {
   const { uid, state } = useApp();
   const [busy, setBusy] = useState(false);
   const [category, choose] = useState<keyof typeof categories>("Hearts & bows");
@@ -167,10 +172,14 @@ export function BookTools({
   const [ink, setInk] = useState<NonNullable<BookPiece["ink"]>>("chrome");
   const current = design.pieces.find((p) => p.id === selected);
   const update = (patch: Partial<BookPiece>) =>
-    change({
-      ...design,
-      pieces: design.pieces.map((p) => (p.id === selected ? { ...p, ...patch } : p)),
-    });
+    change(
+      {
+        ...design,
+        pieces: design.pieces.map((p) => (p.id === selected ? { ...p, ...patch } : p)),
+      },
+      false,
+      selected + ":" + Object.keys(patch)[0],
+    );
   function add(p: BookPiece) {
     append(p);
     select(p.id);
@@ -192,114 +201,12 @@ export function BookTools({
       setBusy(false);
     }
   }
-  return (
-    <section className="no-print mt-4 lg:mt-0 space-y-4 rounded-3xl bg-card p-4 shadow-soft">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-display text-xl font-semibold">Decorate this page</h3>
-        <label
-          className={pillButton({
-            size: "sm",
-            className: "relative cursor-pointer focus-within:ring-2",
-          })}
-        >
-          <Upload className="size-4" />
-          {busy ? "Uploading…" : "Upload a sticker"}
-          <input
-            className="absolute inset-0 w-full cursor-pointer opacity-0"
-            aria-label="Upload a sticker"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            disabled={busy}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void upload(file);
-            }}
-          />
-        </label>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Drag a decoration or use the arrow keys to move it. Changes save automatically.
-      </p>
-      {current && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-secondary p-3 text-sm font-bold">
-          <select
-            aria-label="Selected decoration"
-            className="w-full min-w-0 truncate rounded-lg bg-card p-2"
-            value={selected}
-            onChange={(e) => select(e.target.value)}
-          >
-            {design.pieces.map((p, i) => (
-              <option key={p.id} value={p.id}>
-                {i + 1}. {pieceName(p)}
-              </option>
-            ))}
-          </select>
-          <label>
-            Size{" "}
-            <input
-              className="block w-28 accent-primary"
-              type="range"
-              min={6}
-              max={70}
-              value={current.size}
-              onChange={(e) => update({ size: +e.target.value })}
-            />
-          </label>
-          <label>
-            Rotate{" "}
-            <input
-              className="block w-28 accent-primary"
-              type="range"
-              min={-180}
-              max={180}
-              value={current.angle}
-              onChange={(e) => update({ angle: +e.target.value })}
-            />
-          </label>
-          {paperCorner(current) && (
-            <button
-              className={pillButton({ size: "sm", variant: "outline" })}
-              onClick={() =>
-                update({ fitCorner: true, flipY: paperCorner(current)!.flip, angle: 0 })
-              }
-            >
-              Fit to bottom left
-            </button>
-          )}
-          <button
-            className="p-2"
-            aria-label="Bring to front"
-            title="Bring to front"
-            onClick={() => change({ ...design, pieces: [...rest, current] })}
-          >
-            <ArrowUpToLine size={18} />
-          </button>
-          <button
-            className="p-2"
-            aria-label="Send to back"
-            title="Send to back"
-            onClick={() => change({ ...design, pieces: [current, ...rest] })}
-          >
-            <ArrowDownToLine size={18} />
-          </button>
-          <button
-            className="p-2 text-destructive"
-            aria-label="Remove decoration"
-            title="Remove decoration"
-            onClick={() => {
-              change({ ...design, pieces: rest });
-              select("");
-            }}
-          >
-            <Trash2 size={18} />
-          </button>
-        </div>
-      )}
+  if (tool === "Design")
+    return (
       <div>
-        <h4 className="mb-2 text-sm font-bold">Page templates</h4>
+        <h4 className="mb-2 text-sm font-bold">Choose a template</h4>
         <p className="mb-2 text-xs text-muted-foreground">
-          Switching templates keeps the stickers you added.
+          Try one on this page. Your photos and added stickers stay in place.
         </p>
         <input
           type="search"
@@ -309,7 +216,7 @@ export function BookTools({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <div className="grid max-h-80 overflow-y-auto grid-cols-3 gap-2 p-1 sm:grid-cols-5 lg:grid-cols-4">
+        <div className="grid max-h-64 lg:max-h-80 overflow-y-auto grid-cols-3 gap-2 p-1 sm:grid-cols-5 lg:grid-cols-4">
           {[...templateNames, "Plain" as const].map((name) => {
             const next: BookDesign =
               name === "Plain" ? { frame: "plain", pieces: [] } : template(name, cover);
@@ -349,17 +256,137 @@ export function BookTools({
               </button>
             );
           })}
+          <p className="hidden only:block col-span-full text-sm text-muted-foreground">
+            No templates found. Try another word or clear the search.
+          </p>
         </div>
       </div>
-      <h4 className="text-sm font-bold">Stickers & lettering</h4>
-      <div className="flex flex-wrap gap-2">
-        {(Object.keys(categories) as (keyof typeof categories)[]).map((k) => (
-          <Chip key={k} selected={category === k} onClick={() => choose(k)}>
-            {k}
-          </Chip>
-        ))}
-      </div>
-      {category === "Bubble letters & numbers" && (
+    );
+  return (
+    <section className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        {current
+          ? "Drag on the page or use arrow keys to move your selection."
+          : tool === "Letters"
+            ? "Tap letters or numbers to spell a word, then drag each one into place."
+            : "Tap a sticker to add it. Select it on the page to move or resize it."}
+      </p>
+      {current && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-secondary p-3 text-sm font-bold">
+          <div className="flex w-full gap-2">
+            <select
+              aria-label="Selected decoration"
+              className="w-full min-w-0 truncate rounded-lg bg-card p-2"
+              value={selected}
+              onChange={(e) => select(e.target.value)}
+            >
+              {design.pieces.map((p, i) => (
+                <option key={p.id} value={p.id}>
+                  {i + 1}. {pieceName(p)}
+                </option>
+              ))}
+            </select>
+            <button onClick={() => select("")} className="px-1 underline">
+              Deselect
+            </button>
+          </div>
+          <label>
+            Size{" "}
+            <input
+              className="block w-28 accent-primary"
+              type="range"
+              min={6}
+              max={70}
+              value={current.size}
+              onChange={(e) => update({ size: +e.target.value })}
+            />
+          </label>
+          <label>
+            Rotate{" "}
+            <input
+              className="block w-28 accent-primary"
+              type="range"
+              min={-180}
+              max={180}
+              value={current.angle}
+              onChange={(e) => update({ angle: +e.target.value })}
+            />
+          </label>
+          {paperCorner(current) && (
+            <button
+              className={pillButton({ size: "sm", variant: "outline" })}
+              onClick={() =>
+                update({ fitCorner: true, flipY: paperCorner(current)!.flip, angle: 0 })
+              }
+            >
+              Fit to bottom left
+            </button>
+          )}
+          <button
+            className="flex items-center gap-1 p-1.5"
+            aria-label="Bring to front"
+            title="Bring to front"
+            onClick={() => change({ ...design, pieces: [...rest, current] })}
+          >
+            <ArrowUpToLine size={15} /> Front
+          </button>
+          <button
+            className="flex items-center gap-1 p-1.5"
+            aria-label="Send to back"
+            title="Send to back"
+            onClick={() => change({ ...design, pieces: [current, ...rest] })}
+          >
+            <ArrowDownToLine size={15} /> Back
+          </button>
+          <button
+            className="flex items-center gap-1 p-1.5 text-destructive"
+            aria-label="Remove decoration"
+            title="Remove decoration"
+            onClick={() => {
+              change({ ...design, pieces: rest });
+              select("");
+            }}
+          >
+            <Trash2 size={15} /> Remove
+          </button>
+        </div>
+      )}
+      {tool === "Stickers" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Sticker collection"
+            value={category}
+            className="min-w-0 flex-auto rounded-xl border px-2 py-2 text-sm font-bold"
+            onChange={(e) => choose(e.target.value as keyof typeof categories)}
+          >
+            {Object.keys(categories).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+          <label
+            className={pillButton({
+              size: "sm",
+              className: "relative cursor-pointer focus-within:ring-2",
+            })}
+          >
+            <Upload className="size-4" />
+            {busy ? "Uploading…" : "Upload a sticker"}
+            <input
+              className="absolute inset-0 w-full cursor-pointer opacity-0"
+              aria-label="Upload a sticker"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void upload(file);
+              }}
+            />
+          </label>
+        </div>
+      )}
+      {tool === "Letters" && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-bold">Lettering color</span>
           {(["chrome", "wine", "blue"] as const).map((color) => (
@@ -378,32 +405,33 @@ export function BookTools({
       )}
       <div
         className={
-          category === "Bubble letters & numbers"
-            ? "grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-6"
-            : "grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-4"
+          tool === "Letters"
+            ? "grid grid-cols-6 gap-1 sm:grid-cols-8 lg:grid-cols-7"
+            : "grid max-h-72 overflow-auto grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-4"
         }
       >
-        {categories[category].map((i) => (
-          <button
-            key={i}
-            aria-label={`Add ${stickerName(i)}`}
-            title={stickerName(i)}
-            className="flex flex-col items-center gap-1 rounded-xl bg-secondary/50 p-2 text-xs font-bold leading-tight hover:bg-secondary"
-            onClick={() => add(sticker(i, uid("piece")))}
-          >
-            {typeof i === "number" ? (
-              <img
-                src={`/scrapbook/${i}.png`}
-                alt=""
-                className="aspect-square w-full object-contain"
-              />
-            ) : (
-              <SheetPiece name={i} />
-            )}
-            <span className="w-full break-words">{stickerName(i)}</span>
-          </button>
-        ))}
-        {category === "Bubble letters & numbers" &&
+        {tool === "Stickers" &&
+          categories[category].map((i) => (
+            <button
+              key={i}
+              aria-label={`Add ${stickerName(i)}`}
+              title={stickerName(i)}
+              className="flex flex-col items-center gap-1 rounded-xl bg-secondary/50 p-2 text-xs font-bold leading-tight hover:bg-secondary"
+              onClick={() => add(sticker(i, uid("piece")))}
+            >
+              {typeof i === "number" ? (
+                <img
+                  src={`/scrapbook/${i}.png`}
+                  alt=""
+                  className="aspect-square w-full object-contain"
+                />
+              ) : (
+                <SheetPiece name={i} />
+              )}
+              <span className="w-full break-words">{stickerName(i)}</span>
+            </button>
+          ))}
+        {tool === "Letters" &&
           Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").map((letter, i) => (
             <button
               key={letter}
