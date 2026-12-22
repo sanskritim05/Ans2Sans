@@ -170,6 +170,8 @@ export type BookPiece = {
   y: number;
   size: number;
   angle: number;
+  fitCorner?: boolean;
+  flipY?: boolean;
 };
 export type BookDesign = {
   frame: "plain" | "gingham" | "blue" | "film";

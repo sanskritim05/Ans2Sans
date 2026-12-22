@@ -5,7 +5,15 @@ import { compressImage } from "@/services";
 import { uploadPhotoFn } from "@/server/fns";
 import { useApp } from "@/lib/store";
 import type { BookDesign, BookPiece } from "@/lib/types";
-import { art, position, sticker, template, templateNames } from "@/lib/book-design";
+import {
+  art,
+  paperCorner,
+  pieceStyle,
+  position,
+  sticker,
+  template,
+  templateNames,
+} from "@/lib/book-design";
 import { Chip, pillButton } from "./ui";
 
 type Props = {
@@ -32,11 +40,22 @@ export function Decorations({
     <div className="pointer-events-none absolute inset-0 z-[500]">
       {design.pieces.map((item) => {
         const p = moving?.id === item.id ? moving : item;
-        const style = {
-          left: p.x + "%",
-          top: p.y + "%",
-          width: p.size + "%",
-          transform: `translate(-50%,-50%) rotate(${p.angle}deg)`,
+        const style = pieceStyle(p);
+        const anchored = "bottom" in style;
+        const flipY = p.flipY ?? (anchored && !!paperCorner(p)?.flip);
+        // On the first drag or nudge, convert the fitted box to the ordinary
+        // center coordinates so the sticker doesn't jump under the pointer.
+        const movable = (element: HTMLElement) => {
+          if (!anchored) return p;
+          const page = element.parentElement!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return {
+            ...p,
+            fitCorner: false,
+            flipY,
+            x: page.width ? (100 * (box.left + box.width / 2 - page.left)) / page.width : p.x,
+            y: page.height ? (100 * (box.top + box.height / 2 - page.top)) / page.height : p.y,
+          };
         };
         const content = p.letter ? (
           <span
@@ -53,6 +72,7 @@ export function Decorations({
         ) : (
           <img
             className="block aspect-square w-full select-none object-contain drop-shadow-sm"
+            style={flipY ? { transform: "scaleY(-1)" } : undefined}
             draggable={false}
             alt=""
             src={p.src}
@@ -78,7 +98,8 @@ export function Decorations({
               if (dx || dy) {
                 e.preventDefault();
                 select(p.id);
-                replace({ ...p, x: position(p.x + dx), y: position(p.y + dy) });
+                const piece = movable(e.currentTarget);
+                replace({ ...piece, x: position(piece.x + dx), y: position(piece.y + dy) });
               }
             }}
             onPointerDown={(e) => {
@@ -86,12 +107,16 @@ export function Decorations({
               const { width: w, height: h } =
                 e.currentTarget.parentElement!.getBoundingClientRect();
               e.currentTarget.setPointerCapture(e.pointerId);
-              drag.current = { piece: p, x: e.clientX, y: e.clientY, w, h };
+              drag.current = { piece: movable(e.currentTarget), x: e.clientX, y: e.clientY, w, h };
               select(p.id);
             }}
             onPointerMove={(e) => {
               const d = drag.current;
               if (!d || d.piece.id !== p.id || !e.isPrimary) return;
+              if (e.clientX === d.x && e.clientY === d.y) {
+                move(null);
+                return;
+              }
               move({
                 ...d.piece,
                 x: position(d.piece.x + (100 * (e.clientX - d.x)) / d.w),
@@ -227,6 +252,16 @@ export function BookTools({
               onChange={(e) => update({ angle: +e.target.value })}
             />
           </label>
+          {paperCorner(current) && (
+            <button
+              className={pillButton({ size: "sm", variant: "outline" })}
+              onClick={() =>
+                update({ fitCorner: true, flipY: paperCorner(current)!.flip, angle: 0 })
+              }
+            >
+              Fit to bottom left
+            </button>
+          )}
           <button
             className="p-2"
             aria-label="Bring to front"

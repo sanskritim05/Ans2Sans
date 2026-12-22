@@ -57,10 +57,12 @@ export function sticker(
 
 export function template(name: Template, cover: boolean): BookDesign {
   const [frame, corner, top, bottom] = templates[name];
+  const paper = sticker(corner, "corner", 10, 90, 22);
+  if (paperCorner(paper)) paper.fitCorner = true;
   return {
     frame,
     pieces: [
-      sticker(corner, "corner", 10, 90, 22),
+      paper,
       sticker(top, "top", cover ? 65 : 91, 10, 13, 10),
       sticker(bottom, "bottom", cover ? 33 : 90, cover ? 48 : 89, 14, -14),
     ],
@@ -69,4 +71,38 @@ export function template(name: Template, cover: boolean): BookDesign {
 
 export function position(value: number) {
   return Math.min(97, Math.max(3, value));
+}
+
+// Insets to the opaque edges, including object-contain padding in the square
+// sticker box. A small overlap lets the page clip the uneven paper edges.
+const paperEdges: Record<string, { left: number; bottom: number; flip: boolean }> = {
+  "/scrapbook/24.png": { left: 12, bottom: 14, flip: false },
+  "/scrapbook/25.png": { left: 13, bottom: 14, flip: false },
+  "/scrapbook/9.png": { left: 8, bottom: 16, flip: true },
+};
+
+export function paperCorner(piece: BookPiece) {
+  return paperEdges[piece.src ?? ""];
+}
+
+export function pieceStyle(piece: BookPiece) {
+  const paper = paperCorner(piece);
+  // Existing templates saved the default corner at 10%, 90%. Honor pieces
+  // that were dragged away from that position before corner fitting existed.
+  const fit = piece.fitCorner ?? (piece.id === "corner" && piece.x === 10 && piece.y === 90);
+  const width = piece.size + "%";
+  if (paper && fit) {
+    return {
+      width,
+      left: 0,
+      bottom: 0,
+      transform: `translate(-${paper.left}%,${paper.bottom}%) rotate(${piece.angle}deg)`,
+    };
+  }
+  return {
+    width,
+    left: piece.x + "%",
+    top: piece.y + "%",
+    transform: `translate(-50%,-50%) rotate(${piece.angle}deg)`,
+  };
 }

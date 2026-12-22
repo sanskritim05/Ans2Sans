@@ -1575,7 +1575,23 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     visit("/trip/ny-trip/scrapbook");
     const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
     fireEvent.click(await screen.findByRole("button", { name: "Customize" }));
+    const checked = () => screen.getByRole("button", { name: "Select Checked corner" });
+    expect(checked()).toHaveStyle({
+      left: "0px",
+      bottom: "0px",
+      transform: "translate(-12%,14%) rotate(0deg)",
+    });
+    click("Select Checked corner");
+    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "35" } });
+    expect(checked()).toHaveStyle({ width: "35%", bottom: "0px" });
+    fireEvent.keyDown(checked(), { key: "ArrowRight" });
+    expect(checked().style.bottom).toBe("");
+    click("Fit to bottom left");
+    expect(checked()).toHaveStyle({ width: "35%", bottom: "0px" });
     click("Blue skies");
+    expect(
+      screen.getByRole("button", { name: "Select Blue paper" }).querySelector("img"),
+    ).toHaveStyle({ transform: "scaleY(-1)" });
     click("Add Hibiscus");
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Hibiscus" }), {
       key: "ArrowRight",
