@@ -1575,34 +1575,37 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     visit("/trip/ny-trip/scrapbook");
     const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
     fireEvent.click(await screen.findByRole("button", { name: "Customize" }));
-    const checked = () => screen.getByRole("button", { name: "Select Checked corner" });
+    const checked = () => screen.getByRole("button", { name: "Select Red gingham corner" });
     expect(checked()).toHaveStyle({
       left: "0px",
       bottom: "0px",
       transform: "translate(-12%,14%) rotate(0deg)",
     });
-    click("Select Checked corner");
+    click("Select Red gingham corner");
     fireEvent.change(screen.getByLabelText("Size"), { target: { value: "35" } });
     expect(checked()).toHaveStyle({ width: "35%", bottom: "0px" });
     fireEvent.keyDown(checked(), { key: "ArrowRight" });
     expect(checked().style.bottom).toBe("");
     click("Fit to bottom left");
     expect(checked()).toHaveStyle({ width: "35%", bottom: "0px" });
-    click("Blue skies");
+    click("Blue camera roll");
     expect(
-      screen.getByRole("button", { name: "Select Blue paper" }).querySelector("img"),
+      screen.getByRole("button", { name: "Select Blue gingham corner" }).querySelector("img"),
     ).toHaveStyle({ transform: "scaleY(-1)" });
-    click("Add Hibiscus");
-    fireEvent.keyDown(screen.getByRole("button", { name: "Select Hibiscus" }), {
+    click("Stars & flowers");
+    expect(screen.getByText("Pink hibiscus")).toBeInTheDocument();
+    click("Add Pink hibiscus");
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Pink hibiscus");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Pink hibiscus" }), {
       key: "ArrowRight",
     });
     fireEvent.change(screen.getByLabelText("Rotate"), { target: { value: "35" } });
-    click("Mixtape");
+    click("Film negatives");
     const cover = () => read().trips[0].scrapbook.designs.cover;
     expect(cover().frame).toBe("film");
     expect(cover().pieces.at(-1)).toMatchObject({ x: 51, angle: 35 });
     const file = new File(["test"], "ticket.png", { type: "image/png" });
-    fireEvent.change(screen.getByLabelText("Upload decoration"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Upload a sticker"), { target: { files: [file] } });
     await screen.findByRole("button", { name: "Select ticket.png" });
     expect(compress).toHaveBeenCalledWith(file, 600, "image/png");
     expect(cover().pieces.at(-1).src).toBe("/api/photos/ticket");
@@ -1611,35 +1614,34 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     expect(screen.queryByRole("button", { name: "Select ticket.png" })).toBeNull();
     click("Previous page");
     click("Select ticket.png");
-    click("Remove element");
+    click("Remove decoration");
     expect(cover().pieces).toHaveLength(4);
-    click("Letters & numbers");
+    click("Bubble letters & numbers");
     click("Add letter N");
-    click("Cherry");
+    click("Cherry red");
     click("Add number 2");
     expect(cover().pieces.slice(-2)).toMatchObject([
       { letter: "N", ink: "wine" },
       { letter: "2", ink: "wine" },
     ]);
-    click("Side B");
+    click("Vinyl & burgundy");
     expect(cover().frame).toBe("merlot");
-    expect(screen.getByLabelText("Select 2").querySelector("svg[data-bubble]")).toHaveAttribute(
-      "data-bubble",
-      "2",
-    );
+    expect(
+      screen.getByLabelText("Select Cherry red number 2").querySelector("svg[data-bubble]"),
+    ).toHaveAttribute("data-bubble", "2");
     expect(cover().pieces).toHaveLength(6);
     const search = screen.getByRole("searchbox", { name: "Search templates" });
     fireEvent.change(search, { target: { value: "NYC" } });
     click("Yellow cab");
     expect(cover().frame).toBe("cab");
     click("New York");
-    click("Add City cab");
+    click("Add Yellow taxi");
     fireEvent.change(screen.getByLabelText("Size"), { target: { value: "31" } });
     fireEvent.change(search, { target: { value: "Monet" } });
     click("Monet’s garden");
     expect(cover().frame).toBe("garden");
     expect(cover().pieces.at(-1)).toMatchObject({ clipping: "City cab", size: 31 });
-    expect(screen.getByLabelText("Select City cab").querySelector("image")).toHaveAttribute(
+    expect(screen.getByLabelText("Select Yellow taxi").querySelector("image")).toHaveAttribute(
       "href",
       "/scrapbook/sheets/34.jpg",
     );
@@ -1697,12 +1699,12 @@ it("previews a future stop photo without checking in or changing the real scrapb
     fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
     expect(screen.getAllByText("December preview").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Customize" }));
-    fireEvent.click(screen.getByRole("button", { name: "Mixtape" }));
+    fireEvent.click(screen.getByRole("button", { name: "Film negatives" }));
     expect(read().testScrapbook.designs["day0-0"].frame).toBe("film");
     fireEvent.change(screen.getByLabelText("Caption"), { target: { value: "Best day ever" } });
     fireEvent.click(screen.getByRole("button", { name: "Collage" }));
     fireEvent.click(screen.getByRole("button", { name: "Midnight disco" }));
-    expect(screen.getByRole("button", { name: "Template" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Template layout" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

@@ -1,57 +1,116 @@
 import type { Clipping } from "./book-clippings";
 import type { BookDesign, BookPiece } from "./types";
 
-export const art = [
-  "Gingham heart",
+// Saved books refer to the original PNG number or sheet key. Resolve display
+// names at render time so older books get the same labels as the picker.
+const art = [
+  "Red gingham heart",
   "Chrome star",
-  "Blue heart",
-  "Stitched star",
-  "Velvet bow",
-  "Wax seal",
+  "Blue balloon heart",
+  "Red stitched star",
+  "Velvet ribbon bow",
+  "Heart wax seal",
   "Butterfly",
-  "Hibiscus",
-  "Gingham note",
-  "Blue paper",
+  "Pink hibiscus",
+  "Gingham notepad",
+  "Blue gingham corner",
   "Newsprint heart",
-  "Envelope",
-  "Camera",
-  "Record",
-  "Teddy bears",
-  "Cats",
-  "Silver bow",
-  "Balloon dog",
-  "Saturn",
-  "Glitter star",
+  "Love letter",
+  "Digital camera",
+  "Vinyl record",
+  "Teddy bear hug",
+  "Cat duo",
+  "Silver ribbon bow",
+  "Chrome balloon dog",
+  "Silver Saturn",
+  "Red glitter star",
   "Lucky ticket",
-  "Heart stamp",
-  "Cassette",
-  "Clipped note",
-  "Checked corner",
-  "Newspaper",
-  "Balloons",
-  "Tape",
-  "Dogs",
-  "Piglets",
-  "Monkeys",
-  "Penguins",
+  "Heart postage stamp",
+  "Cassette tape",
+  "Binder clip note",
+  "Red gingham corner",
+  "Newsprint corner",
+  "Heart balloons",
+  "Crossed paper tape",
+  "Dog duo",
+  "Piglet pair",
+  "Monkey duo",
+  "Penguin pair",
 ];
 
+const labels: Partial<Record<Clipping, string>> = {
+  "Memories heading": "Memories cutout",
+  "Chess queen": "Black chess queen",
+  "Memory ticket": "Memories ticket",
+  "Little bear": "Vintage teddy",
+  "Retro cassette": "Retro mixtape",
+  "Red star": "Red striped star",
+  "Vintage flower": "Burgundy hibiscus",
+  "Rose sprig": "Dried roses",
+  "Good times": "Good times tickets",
+  "Pink citrus": "Grapefruit slices",
+  "Love note": "Love note cutout",
+  Pushpin: "Red pushpin",
+  "Pink butterfly paper": "Butterfly paper",
+  "Painted sea": "Ocean paper",
+  "Koi pond": "Painted koi",
+  "Blossom paper": "Cherry blossom paper",
+  "Crescent sky": "Crescent moon",
+  "Star whale": "Starry whale",
+  Galaxy: "Spiral galaxy",
+  "Moon seal": "Moon wax seal",
+  Starfish: "Pearl starfish",
+  "Spiral shell": "Nautilus shell",
+  "Lily pads": "Water lily pond",
+  "Water lily": "Lavender water lily",
+  "Painted bridge": "Garden footbridge",
+  "City cab": "Yellow taxi",
+  "NYC plate": "NYC license plate",
+  "New York skyline": "NYC skyline sketch",
+  Manhattan: "Manhattan skyline",
+  "Movie slate": "Film clapperboard",
+  "Mirror ball": "Disco ball",
+  Liberty: "Statue of Liberty",
+  "Empire State": "Empire State Building",
+  "Metro card": "NYC MetroCard",
+  Broadway: "Broadway street signs",
+  "Central Park": "Central Park sign",
+  "Big Apple": "New York apple",
+  "Brooklyn Bridge": "Brooklyn Bridge postcard",
+  "New York pizza": "NYC pizza slice",
+  "Boarding pass": "JFK boarding pass",
+  "Liberty stamp": "Liberty postmark",
+};
+
+export function stickerName(index: number | Clipping) {
+  return typeof index === "number" ? art[index]! : (labels[index] ?? index);
+}
+
+export const finishes = { chrome: "Silver chrome", wine: "Cherry red", blue: "Ocean blue" };
+export function pieceName(piece: BookPiece) {
+  if (piece.clipping) return stickerName(piece.clipping);
+  if (piece.letter)
+    return `${finishes[piece.ink ?? "chrome"]} ${/^[0-9]$/.test(piece.letter) ? "number" : "letter"} ${piece.letter}`;
+  const png = piece.src?.match(/^\/scrapbook\/(\d+)\.png$/);
+  return (png && art[Number(png[1])]) || piece.name;
+}
+
 const classic = {
-  "Cherry picnic": ["gingham", 24, 4, 0],
-  "Blue skies": ["blue", 9, 6, 2],
-  Mixtape: ["film", 25, 1, 22],
-  Postcard: ["plain", 10, 21, 11],
-  "Love letters": ["lace", 11, 4, 5],
-  "Side A": ["vinyl", 20, 3, 0],
+  "Cherry gingham": ["gingham", 24, 4, 0],
+  "Blue camera roll": ["blue", 9, 6, 2],
+  "Film negatives": ["film", 25, 1, 22],
+  "Vintage postcard": ["plain", 10, 21, 11],
+  "Lace & love letters": ["lace", 11, 4, 5],
+  "Vinyl & cream": ["vinyl", 20, 3, 0],
   "Midnight disco": ["noir", 22, 1, 18],
-  "Lucky night": ["checkers", 3, 1, 20],
-  "Sepia days": ["cocoa", 25, 6, 7],
-  "Side B": ["merlot", 21, 4, 19],
+  "Lucky checkers": ["checkers", 3, 1, 20],
+  "Sepia snapshots": ["cocoa", 25, 6, 7],
+  "Vinyl & burgundy": ["merlot", 21, 4, 19],
 } as const;
 export const defaultTemplates = Object.keys(classic) as (keyof typeof classic)[];
 const additions = {
   "Memory box": ["archive", "Chess queen", "Memories heading", "Memory ticket"],
-  "Honey film": ["honey", "Little bear", "Memory ticket", "Vintage flower"],
+  "Honey film roll": ["honey", "Little bear", "Memory ticket", "Vintage flower"],
   "Cherry soda": ["soda", "Retro cassette", "Red star", "Mirror ball"],
   "Rose gingham": ["heirloom", "Rose sprig", "Vintage flower", 4],
   "Pink lemonade": ["citrus", "Pink citrus", "Good times", "Pushpin"],
@@ -60,7 +119,7 @@ const additions = {
   "Lily pond": ["pond", "Lily pads", "Pink lotus", "Water lily"],
   "Monet’s garden": ["garden", "Water lily", "Vintage flower", "Lily pads"],
   "Yellow cab": ["cab", "Boarding pass", "Liberty stamp", "Big Apple"],
-  "Liberty lights": ["liberty", "Metro card", "Broadway", "City cab"],
+  "Liberty & disco": ["liberty", "Metro card", "Broadway", "City cab"],
   "Broadway nights": ["broadway", "New York pizza", "Broadway", "Movie slate"],
 } as const satisfies Record<string, readonly [BookDesign["frame"], ...Array<number | Clipping>]>;
 export const templates = { ...classic, ...additions };
@@ -75,8 +134,9 @@ export function sticker(
   size = 20,
   angle = 0,
 ): BookPiece {
-  if (typeof index === "string") return { id, name: index, clipping: index, x, y, size, angle };
-  return { id, name: art[index]!, src: `/scrapbook/${index}.png`, x, y, size, angle };
+  if (typeof index === "string")
+    return { id, name: stickerName(index), clipping: index, x, y, size, angle };
+  return { id, name: stickerName(index), src: `/scrapbook/${index}.png`, x, y, size, angle };
 }
 
 export function template(name: Template, cover: boolean): BookDesign {

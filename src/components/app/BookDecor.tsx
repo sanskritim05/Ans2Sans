@@ -10,7 +10,9 @@ import { uploadPhotoFn } from "@/server/fns";
 import { useApp } from "@/lib/store";
 import type { BookDesign, BookPiece } from "@/lib/types";
 import {
-  art,
+  stickerName,
+  pieceName,
+  finishes,
   paperCorner,
   pieceStyle,
   position,
@@ -83,7 +85,7 @@ export function Decorations({
         return (
           <button
             key={p.id}
-            aria-label={`Select ${p.name}`}
+            aria-label={`Select ${pieceName(p)}`}
             aria-pressed={p.id === selected}
             className="pointer-events-auto absolute @container touch-none cursor-grab rounded-sm aria-pressed:outline-2 aria-pressed:outline-dashed aria-pressed:outline-primary active:cursor-grabbing"
             style={style}
@@ -138,14 +140,16 @@ export function Decorations({
 }
 
 const categories = {
-  Favorites: [0, 4, 5, 7, 6, 1, 2, 3, 16, 17, 18, 19, 26],
-  Paper: [8, 9, 10, 11, 20, 21, 23, 24, 25, 27],
-  Keepsakes: [12, 13, 22, 14, 15, 28, 29, 30, 31],
-  "Letters & numbers": [],
+  "Hearts & bows": [0, 2, 4, 5, 11, 16, 21, 26],
+  "Stars & flowers": [1, 3, 6, 7, 18, 19],
+  "Paper & tape": [8, 9, 10, 20, 23, 24, 25, 27],
+  "Music & cameras": [12, 13, 22],
+  Animals: [14, 15, 17, 28, 29, 30, 31],
+  "Bubble letters & numbers": [],
   "New York": sheetPieces(clippingGroups["New York"]),
   "Garden & sea": sheetPieces(clippingGroups["Garden & sea"]),
-  "Paint & stars": sheetPieces(clippingGroups["Paint & stars"]),
-  Vintage: sheetPieces(clippingGroups.Vintage),
+  "Art & night skies": sheetPieces(clippingGroups["Paint & stars"]),
+  "Vintage keepsakes": sheetPieces(clippingGroups.Vintage),
 };
 export function BookTools({
   design,
@@ -158,7 +162,7 @@ export function BookTools({
 }: Props & { cover: boolean; tripId: string; append: (piece: BookPiece) => void }) {
   const { uid, state } = useApp();
   const [busy, setBusy] = useState(false);
-  const [category, choose] = useState<keyof typeof categories>("Favorites");
+  const [category, choose] = useState<keyof typeof categories>("Hearts & bows");
   const [filter, setFilter] = useState("");
   const [ink, setInk] = useState<NonNullable<BookPiece["ink"]>>("chrome");
   const current = design.pieces.find((p) => p.id === selected);
@@ -199,10 +203,10 @@ export function BookTools({
           })}
         >
           <Upload className="size-4" />
-          {busy ? "Uploading…" : "Upload image"}
+          {busy ? "Uploading…" : "Upload a sticker"}
           <input
             className="absolute inset-0 w-full cursor-pointer opacity-0"
-            aria-label="Upload decoration"
+            aria-label="Upload a sticker"
             type="file"
             accept="image/png,image/jpeg,image/webp"
             disabled={busy}
@@ -215,19 +219,19 @@ export function BookTools({
         </label>
       </div>
       <p className="text-sm text-muted-foreground">
-        Drag pieces on the page or use arrow keys. Changes save automatically.
+        Drag a decoration or use the arrow keys to move it. Changes save automatically.
       </p>
       {current && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-secondary p-3 text-sm font-bold">
           <select
-            aria-label="Selected element"
-            className="max-w-40 truncate rounded-lg bg-card p-2"
+            aria-label="Selected decoration"
+            className="w-full min-w-0 truncate rounded-lg bg-card p-2"
             value={selected}
             onChange={(e) => select(e.target.value)}
           >
             {design.pieces.map((p, i) => (
               <option key={p.id} value={p.id}>
-                {i + 1}. {p.name}
+                {i + 1}. {pieceName(p)}
               </option>
             ))}
           </select>
@@ -281,8 +285,8 @@ export function BookTools({
           </button>
           <button
             className="p-2 text-destructive"
-            aria-label="Remove element"
-            title="Remove element"
+            aria-label="Remove decoration"
+            title="Remove decoration"
             onClick={() => {
               change({ ...design, pieces: rest });
               select("");
@@ -293,7 +297,10 @@ export function BookTools({
         </div>
       )}
       <div>
-        <h4 className="mb-2 text-sm font-bold">Templates · keeps your added pieces</h4>
+        <h4 className="mb-2 text-sm font-bold">Page templates</h4>
+        <p className="mb-2 text-xs text-muted-foreground">
+          Switching templates keeps the stickers you added.
+        </p>
         <input
           type="search"
           className="mb-2 w-full rounded-xl border bg-card px-3 py-2 text-sm"
@@ -308,7 +315,7 @@ export function BookTools({
               name === "Plain" ? { frame: "plain", pieces: [] } : template(name, cover);
             const hints = ["cab", "liberty", "broadway"].includes(next.frame) ? "New York NYC" : "";
             if (
-              ![name, hints, ...next.pieces.map((p) => p.name)]
+              ![name, hints, ...next.pieces.flatMap((p) => [pieceName(p), p.clipping])]
                 .join(" ")
                 .toLowerCase()
                 .includes(filter.trim().toLowerCase())
@@ -344,6 +351,7 @@ export function BookTools({
           })}
         </div>
       </div>
+      <h4 className="text-sm font-bold">Stickers & lettering</h4>
       <div className="flex flex-wrap gap-2">
         {(Object.keys(categories) as (keyof typeof categories)[]).map((k) => (
           <Chip key={k} selected={category === k} onClick={() => choose(k)}>
@@ -351,9 +359,9 @@ export function BookTools({
           </Chip>
         ))}
       </div>
-      {category === "Letters & numbers" && (
+      {category === "Bubble letters & numbers" && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold">Bubble finish</span>
+          <span className="text-sm font-bold">Lettering color</span>
           {(["chrome", "wine", "blue"] as const).map((color) => (
             <Chip
               key={color}
@@ -363,28 +371,39 @@ export function BookTools({
                 if (current?.letter) update({ ink: color });
               }}
             >
-              {{ chrome: "Silver", wine: "Cherry", blue: "Blue" }[color]}
+              {finishes[color]}
             </Chip>
           ))}
         </div>
       )}
-      <div className="grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-6">
+      <div
+        className={
+          category === "Bubble letters & numbers"
+            ? "grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-6"
+            : "grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-4"
+        }
+      >
         {categories[category].map((i) => (
           <button
             key={i}
-            aria-label={`Add ${typeof i === "number" ? art[i] : i}`}
-            title={typeof i === "number" ? art[i] : i}
-            className="aspect-square rounded-xl bg-secondary/50 p-2 transition hover:scale-105 hover:bg-secondary"
+            aria-label={`Add ${stickerName(i)}`}
+            title={stickerName(i)}
+            className="flex flex-col items-center gap-1 rounded-xl bg-secondary/50 p-2 text-xs font-bold leading-tight hover:bg-secondary"
             onClick={() => add(sticker(i, uid("piece")))}
           >
             {typeof i === "number" ? (
-              <img src={`/scrapbook/${i}.png`} alt="" className="size-full object-contain" />
+              <img
+                src={`/scrapbook/${i}.png`}
+                alt=""
+                className="aspect-square w-full object-contain"
+              />
             ) : (
               <SheetPiece name={i} />
             )}
+            <span className="w-full break-words">{stickerName(i)}</span>
           </button>
         ))}
-        {category === "Letters & numbers" &&
+        {category === "Bubble letters & numbers" &&
           Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").map((letter, i) => (
             <button
               key={letter}

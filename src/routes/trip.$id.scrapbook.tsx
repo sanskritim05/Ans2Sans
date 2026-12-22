@@ -43,16 +43,16 @@ export const Route = createFileRoute("/trip/$id/scrapbook")({
 });
 
 const THEMES: Record<ScrapbookTheme, { bg: string; label: string; accent: string }> = {
-  blush: { bg: "bg-primary-soft", label: "Sage garden", accent: "text-primary-strong" },
-  sea: { bg: "bg-sea-soft", label: "Coral sunset", accent: "text-sea" },
-  sand: { bg: "bg-secondary", label: "Linen", accent: "text-foreground" },
+  blush: { bg: "bg-primary-soft", label: "Blush pink", accent: "text-primary-strong" },
+  sea: { bg: "bg-sea-soft", label: "Soft sage", accent: "text-sea" },
+  sand: { bg: "bg-secondary", label: "Warm linen", accent: "text-foreground" },
 };
 const STICKERS = [Plane, Shell, MapPin, Sun, Flower2, Mail, Waves, Camera];
 const LAYOUTS: { k: PageLayout; label: string }[] = [
-  { k: "template", label: "Template" },
-  { k: "grid", label: "▦ Grid" },
+  { k: "template", label: "Template layout" },
+  { k: "grid", label: "Photo grid" },
   { k: "collage", label: "Collage" },
-  { k: "hero", label: "Hero" },
+  { k: "hero", label: "Featured photo" },
   { k: "strip", label: "Film strip" },
 ];
 
@@ -429,7 +429,7 @@ function ScrapbookPage() {
             />
           </label>
           <div>
-            <p className="mb-2 text-sm font-bold">Theme</p>
+            <p className="mb-2 text-sm font-bold">Paper color</p>
             <div className="flex flex-wrap gap-2">
               {(Object.keys(THEMES) as ScrapbookTheme[]).map((t) => (
                 <Chip key={t} selected={sb.theme === t} onClick={() => set({ theme: t })}>
