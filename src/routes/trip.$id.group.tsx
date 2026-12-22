@@ -314,6 +314,16 @@ function Group() {
             </li>
           ))}
         </ul>
+        {g.members.length > 1 && (
+          <Link
+            to="/trip/$id/budget"
+            params={{ id }}
+            hash="balances"
+            className={pillButton({ size: "sm", variant: "outline", className: "mt-3" })}
+          >
+            Split expenses and see balances
+          </Link>
+        )}
       </section>
 
       <Card className="mt-5 space-y-3">

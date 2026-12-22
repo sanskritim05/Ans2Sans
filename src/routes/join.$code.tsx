@@ -102,8 +102,8 @@ function Join() {
                 other’s votes. Suggest a place here for the organizer to add after voting.
               </p>
               <p className="text-sm text-muted-foreground">
-                Check-in photos are shared with the group. Your personal expenses and scrapbook
-                edits stay private.
+                Everyone can see check-in photos, split expenses and repayments. Your personal
+                expenses and scrapbook edits stay private.
               </p>
               {already ? (
                 <Link

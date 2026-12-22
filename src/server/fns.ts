@@ -137,8 +137,14 @@ export const groupGetFn = createServerFn({ method: "GET" })
   .validator((d: { code: string }) => d)
   .handler(async ({ data }) => {
     const [{ requireUser }, db] = await Promise.all([import("./auth"), import("./db")]);
-    await requireUser();
-    return db.get<GroupDoc>("groups", data.code.toUpperCase());
+    const user = await requireUser();
+    const doc = await db.get<GroupDoc>("groups", data.code.toUpperCase());
+    const group = doc?.trip.group;
+    if (doc && group && !group.members.some((m) => m.id === user.id)) {
+      const { ledger: _privateLedger, ...preview } = group;
+      return { ...doc, trip: { ...doc.trip, group: preview } };
+    }
+    return doc;
   });
 
 export const groupJoinFn = createServerFn({ method: "POST" })

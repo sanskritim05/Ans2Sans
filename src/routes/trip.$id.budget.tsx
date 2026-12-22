@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { ReceiptScan } from "@/components/app/ReceiptScan";
+import { balances, mergeLedger, shares, updateLedger, type Settlement } from "@/lib/expenses";
+import { myMemberId } from "@/lib/group";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, PiggyBank, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -42,8 +45,13 @@ const COLORS: Record<ExpenseCategory, string> = {
 
 function Budget() {
   const { id } = Route.useParams();
-  const { getTrip, updateTrip, uid, today } = useApp();
+  const { getTrip, updateTrip, uid, today, state } = useApp();
   const trip = getTrip(id);
+  const [busy, setBusy] = useState(false);
+  const [split, setSplit] = useState(false);
+  const [payer, setPayer] = useState("");
+  const [people, setPeople] = useState<string[]>([]);
+  const [payment, setPayment] = useState<Omit<Settlement, "id"> | null>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     category: "Food" as ExpenseCategory,
@@ -107,11 +115,41 @@ function Budget() {
       toast.success("Switched to public transit");
     }
   };
-  const actual = trip.expenses.reduce((s, e) => s + e.amount, 0);
+  const members = trip.group?.members ?? [];
+  const me = myMemberId(trip, state.user?.id);
+  const memberName = (key: string) =>
+    key === me ? "You" : (members.find((m) => m.id === key)?.name ?? "Traveler");
+  const ledger = trip.group?.ledger ?? mergeLedger();
+  const transfers = balances(ledger);
+  const expenses = [...trip.expenses, ...ledger.bills];
+  const startExpense = (shared = false) => {
+    setForm({
+      category: "Food",
+      amount: "",
+      note: "",
+      date:
+        trip.startDate && today < trip.startDate
+          ? trip.startDate
+          : trip.endDate && today > trip.endDate
+            ? trip.endDate
+            : today,
+    });
+    setSplit(shared);
+    setPayer(me);
+    setPeople(members.map((m) => m.id));
+    setErr(undefined);
+    setBusy(false);
+    setOpen(true);
+  };
+  const removeShared = (key: string) =>
+    updateTrip(id, (t) => ({ ...t, group: updateLedger(t.group, { removed: [key] }) }));
+  const sumSpent = (items: typeof expenses) =>
+    items.reduce((cents, e) => cents + Math.round(e.amount * 100), 0) / 100;
+  const actual = sumSpent(expenses);
   const remaining = trip.budget - actual;
   const byCat = EXPENSE_CATEGORIES.map((c) => ({
     c,
-    actual: trip.expenses.filter((e) => e.category === c).reduce((s, e) => s + e.amount, 0),
+    actual: sumSpent(expenses.filter((e) => e.category === c)),
     est: (est as Record<string, number>)[c] ?? 0,
   }));
   const maxCat = Math.max(1, ...byCat.map((x) => Math.max(x.actual, x.est)));
@@ -122,7 +160,7 @@ function Budget() {
       : [];
   const daily = days.map((d) => ({
     d,
-    v: trip.expenses.filter((e) => e.date === d).reduce((s, e) => s + e.amount, 0),
+    v: sumSpent(expenses.filter((e) => e.date === d)),
   }));
   const maxDay = Math.max(1, ...daily.map((x) => x.v));
   const pct = trip.budget ? (actual / trip.budget) * 100 : 0;
@@ -138,17 +176,43 @@ function Budget() {
 
   const add = () => {
     const amount = Number(form.amount);
-    if (!amount || amount <= 0) {
-      setErr("Enter an amount greater than 0");
+    if (busy) return;
+    if (
+      !Number.isSafeInteger(Math.round(amount * 100)) ||
+      amount <= 0 ||
+      !/^([0-9]+([.][0-9]{0,2})?|[.][0-9]{1,2})$/.test(form.amount)
+    ) {
+      setErr("Enter a positive amount with up to two decimal places");
       return;
     }
-    updateTrip(id, (t) => ({
-      ...t,
-      expenses: [
-        ...t.expenses,
-        { id: uid("e"), category: form.category, amount, note: form.note.trim(), date: form.date },
-      ],
-    }));
+    if (!form.date) {
+      setErr("Choose an expense date.");
+      return;
+    }
+    if (
+      split &&
+      (!people.length || ![payer, ...people].every((key) => members.some((m) => m.id === key)))
+    ) {
+      setErr("Choose a payer and at least one person to split with.");
+      return;
+    }
+    const bill = {
+      id: uid("e"),
+      category: form.category,
+      amount,
+      note: form.note.trim(),
+      date: form.date,
+    };
+    updateTrip(id, (t) =>
+      split
+        ? {
+            ...t,
+            group: updateLedger(t.group, {
+              bills: [{ ...bill, paidBy: payer, participants: people }],
+            }),
+          }
+        : { ...t, expenses: [...t.expenses, bill] },
+    );
     setOpen(false);
     setForm({ ...form, amount: "", note: "" });
     setErr(undefined);
@@ -161,7 +225,7 @@ function Budget() {
         title="Budget"
         subtitle={trip.name}
         action={
-          <button onClick={() => setOpen(true)} className={pillButton({ size: "sm" })}>
+          <button onClick={() => startExpense()} className={pillButton({ size: "sm" })}>
             <Plus className="h-4 w-4" />
             Expense
           </button>
@@ -344,7 +408,15 @@ function Budget() {
       )}
 
       <Card className="mt-4">
-        <p className="mb-3 font-bold">By category</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="font-bold">By category</p>
+          <button
+            className={pillButton({ variant: "outline", size: "sm" })}
+            onClick={() => startExpense()}
+          >
+            Add receipt
+          </button>
+        </div>
         <div className="space-y-3">
           {byCat.map((x) => (
             <div key={x.c}>
@@ -374,7 +446,9 @@ function Budget() {
           ))}
         </div>
         <p className="mt-3 text-[11px] text-muted-foreground">
-          Solid bars = actual spending · dashed outline = estimate
+          Solid bars show spending. Dashed outlines show estimates.
+          {members.length > 1 &&
+            " Spending includes your private expenses and the full amount of shared bills."}
         </p>
       </Card>
 
@@ -398,46 +472,147 @@ function Budget() {
         </Card>
       )}
 
+      <Card className="mt-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="balances" className="scroll-mt-24 text-xl font-semibold">
+            Group balances
+          </h2>
+          {members.length > 1 && (
+            <button className={pillButton({ size: "sm" })} onClick={() => startExpense(true)}>
+              Split an expense
+            </button>
+          )}
+        </div>
+        {members.length < 2 ? (
+          <p className="text-sm">
+            <Link className="font-bold underline" to="/trip/$id/group" params={{ id }}>
+              Invite friends
+            </Link>{" "}
+            to split bills once they join.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {!ledger.bills.length
+              ? "Choose who paid and who shared each bill."
+              : transfers.length
+                ? "These payments settle the group’s combined balances."
+                : "All settled up!"}{" "}
+            Private expenses stay out of the split.
+          </p>
+        )}
+        {transfers.map((p) => (
+          <div
+            key={p.from + "-" + p.to}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-secondary p-3 text-sm"
+          >
+            <span>
+              {memberName(p.from)} {p.from === me ? "owe" : "owes"}{" "}
+              {p.to === me ? "you" : memberName(p.to)} <b>{money(p.cents / 100, trip.currency)}</b>
+            </span>
+            <button
+              className={pillButton({ variant: "outline", size: "sm" })}
+              onClick={() => setPayment(p)}
+            >
+              Record payment
+            </button>
+          </div>
+        ))}
+        {ledger.payments.map((p) => (
+          <div key={p.id} className="flex justify-between gap-2 text-sm">
+            <span>
+              {memberName(p.from)} paid {p.to === me ? "you" : memberName(p.to)}{" "}
+              {money(p.cents / 100, trip.currency)}
+            </span>
+            <button className="underline" onClick={() => removeShared(p.id)}>
+              Undo
+            </button>
+          </div>
+        ))}
+      </Card>
+      <Modal open={!!payment} title="Record repayment?" onClose={() => setPayment(null)}>
+        {payment && (
+          <>
+            <p>
+              {memberName(payment.from)} paid {payment.to === me ? "you" : memberName(payment.to)}{" "}
+              <b>{money(payment.cents / 100, trip.currency)}</b>. This updates balances for
+              everyone. No money is transferred.
+            </p>
+            <button
+              className={pillButton({ className: "mt-4" })}
+              disabled={
+                !transfers.some(
+                  (p) =>
+                    p.from === payment.from && p.to === payment.to && p.cents === payment.cents,
+                )
+              }
+              onClick={() => {
+                const paid = { ...payment, id: uid("payment") };
+                updateTrip(id, (t) => ({
+                  ...t,
+                  group: updateLedger(t.group, { payments: [paid] }),
+                }));
+                setPayment(null);
+              }}
+            >
+              Confirm payment
+            </button>
+          </>
+        )}
+      </Modal>
+
       <section className="mt-6">
         <h2 className="mb-3 text-xl font-semibold">Actual expenses</h2>
-        {!trip.expenses.length && (
+        {!expenses.length && (
           <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
             No expenses logged yet.
           </p>
         )}
         <ul className="space-y-2">
-          {[...trip.expenses]
+          {[...expenses]
             .sort((a, b) => b.date.localeCompare(a.date))
-            .map((e) => (
-              <li
-                key={e.id}
-                className="flex items-center gap-3 rounded-2xl bg-card p-3 shadow-soft"
-              >
-                <span
-                  className={cn("h-9 w-9 shrink-0 rounded-full", COLORS[e.category])}
-                  aria-hidden
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-bold">{e.note || e.category}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {e.category} · {formatShort(e.date)}
-                  </p>
-                </div>
-                <p className="font-bold">{money(e.amount, trip.currency)}</p>
-                <button
-                  aria-label="Delete expense"
-                  onClick={() =>
-                    updateTrip(id, (t) => ({
-                      ...t,
-                      expenses: t.expenses.filter((x) => x.id !== e.id),
-                    }))
-                  }
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-sea"
+            .map((e) => {
+              const shared = ledger.bills.find((b) => b.id === e.id);
+              return (
+                <li
+                  key={e.id}
+                  className="flex items-center gap-3 rounded-2xl bg-card p-3 shadow-soft"
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </li>
-            ))}
+                  <span
+                    className={cn("h-9 w-9 shrink-0 rounded-full", COLORS[e.category])}
+                    aria-hidden
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold">{e.note || e.category}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {e.category} · {formatShort(e.date)} · {shared ? "Shared" : "Private"}
+                    </p>
+                    {shared && (
+                      <p className="text-xs">
+                        {memberName(shared.paidBy)} paid ·{" "}
+                        {shares(shared.amount, shared.participants)
+                          .map((x) => memberName(x.id) + " " + money(x.cents / 100, trip.currency))
+                          .join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                  <p className="font-bold">{money(e.amount, trip.currency)}</p>
+                  <button
+                    aria-label="Delete expense"
+                    onClick={() =>
+                      shared
+                        ? window.confirm("Delete this expense for everyone?") && removeShared(e.id)
+                        : updateTrip(id, (t) => ({
+                            ...t,
+                            expenses: t.expenses.filter((x) => x.id !== e.id),
+                          }))
+                    }
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-sea"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              );
+            })}
         </ul>
       </section>
       <div className="mt-4">
@@ -448,12 +623,21 @@ function Budget() {
 
       <Modal open={open} onClose={() => setOpen(false)} title="Add expense">
         <div className="space-y-4">
-          <Field label="Amount" error={err}>
+          <ReceiptScan
+            onBusy={setBusy}
+            onRead={(data) => {
+              setForm((f) => ({ ...f, ...data }));
+              setErr(undefined);
+            }}
+          />
+          <Field label={`Amount (${trip.currency})`}>
             <input
               autoFocus
               type="number"
               inputMode="decimal"
               min={0}
+              step="0.01"
+              disabled={busy}
               className={inputCls}
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
@@ -462,6 +646,7 @@ function Budget() {
           <Field label="Category">
             <select
               className={inputCls}
+              disabled={busy}
               value={form.category}
               onChange={(e) => setForm({ ...form, category: e.target.value as ExpenseCategory })}
             >
@@ -488,8 +673,72 @@ function Budget() {
               placeholder="Gelato stop"
             />
           </Field>
-          <button onClick={add} className={pillButton({ size: "lg", className: "w-full" })}>
-            Add expense
+          {members.length > 1 && (
+            <div className="space-y-3 rounded-2xl bg-secondary p-3 text-sm">
+              <label className="flex items-center gap-2 font-bold">
+                <input
+                  type="checkbox"
+                  checked={split}
+                  onChange={(e) => setSplit(e.target.checked)}
+                />
+                Split with group
+              </label>
+              {split && (
+                <>
+                  <p>Everyone in this trip can see the amount, category, date, note and split.</p>
+                  <Field label="Paid by">
+                    <select
+                      className={inputCls}
+                      value={payer}
+                      onChange={(e) => setPayer(e.target.value)}
+                    >
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {memberName(m.id)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <fieldset className="space-y-2">
+                    <legend className="mb-2 font-bold">Split equally between</legend>
+                    {members.map((m) => {
+                      const part = shares(Number(form.amount), people).find((x) => x.id === m.id);
+                      return (
+                        <label key={m.id} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={!!part}
+                            onChange={() =>
+                              setPeople(
+                                part ? people.filter((key) => key !== m.id) : [...people, m.id],
+                              )
+                            }
+                          />
+                          {memberName(m.id)}
+                          {part && Number(form.amount) > 0 && (
+                            <span className="ml-auto">
+                              {money(part.cents / 100, trip.currency)}
+                            </span>
+                          )}
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                </>
+              )}
+            </div>
+          )}
+          {err && (
+            <p role="alert" className="text-sm text-destructive">
+              {err}
+            </p>
+          )}
+          <button
+            disabled={busy}
+            onClick={add}
+            className={pillButton({ size: "lg", className: "w-full" })}
+          >
+            {busy ? "Reading receipt…" : split ? "Add shared expense" : "Add expense"}
           </button>
         </div>
       </Modal>

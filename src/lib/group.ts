@@ -1,3 +1,4 @@
+import { mergeLedger } from "./expenses";
 import { reconcilePlaces } from "./place-identity";
 /**
  * Shared group trips. The server keeps one document per invite code; every member
@@ -212,6 +213,7 @@ export function mergeShared(base: SharedTrip, incoming: SharedTrip, voter?: stri
     bg && ig
       ? {
           ...ig,
+          ...(bg.ledger || ig.ledger ? { ledger: mergeLedger(bg.ledger, ig.ledger) } : {}),
           finalized: bg.finalized || ig.finalized,
           members: unionBy(bg.members, ig.members, (m) => m.id),
           suggestions: unionBy<Suggestion>(

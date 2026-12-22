@@ -1772,3 +1772,55 @@ it("fits only new review picks and keeps custom stop times and durations", async
     expect.objectContaining({ placeId: "added", start: 630 }),
   ]);
 });
+
+it("reviews a scanned receipt, splits it and settles up without changing spending", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  state.trips[0].group = {
+    members: [
+      { id: "me", name: "Sam", role: "organizer" },
+      { id: "lee", name: "Lee", role: "member" },
+    ],
+    inviteCode: "",
+    suggestions: [],
+    finalized: false,
+  };
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  vi.doMock("@/lib/scan-receipt", () => ({
+    scanReceipt: async () => ({ amount: "30.50", category: "Shopping" }),
+  }));
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static override createObjectURL() {
+        return "blob:test";
+      }
+      static override revokeObjectURL() {}
+    },
+  );
+  visit("/trip/ny-trip/budget");
+  fireEvent.click(await screen.findByText("Add receipt"));
+  fireEvent.change(screen.getByLabelText("Upload receipt"), {
+    target: { files: [new File(["test"], "receipt.jpg", { type: "image/jpeg" })] },
+  });
+  await screen.findByText(/Check the total/);
+  expect(screen.getByLabelText(/Amount \(/)).toHaveValue(30.5);
+  expect(screen.getByLabelText("Category")).toHaveValue("Shopping");
+  expect(read().trips[0].expenses).toEqual([]);
+  fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Food" } });
+  fireEvent.click(screen.getByLabelText("Split with group"));
+  fireEvent.click(screen.getByText("Add shared expense"));
+  expect(screen.getByText(/Lee owes you/)).toHaveTextContent("$15.25");
+  const food = () =>
+    screen.getAllByText("Food").find((x) => x.parentElement?.textContent?.includes("/ est."));
+  expect(food()?.parentElement).toHaveTextContent("$30.50");
+  fireEvent.click(screen.getByText("Record payment"));
+  fireEvent.click(screen.getByText("Confirm payment"));
+  expect(screen.getByText(/All settled up/)).toBeInTheDocument();
+  expect(food()?.parentElement).toHaveTextContent("$30.50");
+  fireEvent.click(screen.getByText("Undo"));
+  expect(screen.getByText(/Lee owes you/)).toHaveTextContent("$15.25");
+  expect(read().trips[0].expenses).toEqual([]);
+  vi.doUnmock("@/lib/scan-receipt");
+});

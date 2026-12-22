@@ -200,6 +200,7 @@ export type Suggestion = {
   place?: Place;
 };
 export type Group = {
+  ledger?: import("./expenses").Ledger;
   members: GroupMember[];
   inviteCode: string;
   suggestions: Suggestion[];
