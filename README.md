@@ -80,3 +80,40 @@ src/
 ## Scripts
 
 `npm run dev` · `npm run build` · `npm start` · `npm test` · `npm run typecheck` · `npm run lint`
+
+## Cross-platform redesign
+
+This branch retains the TanStack Start, React, Postgres and open-data architecture. It adds:
+
+- Responsive navigation with a desktop sidebar, phone bottom bar and trip-specific workspace tabs.
+- A photo-led welcome page, dashboard destination search, trip search/status filters, and a coordinated travel-journal design. Self-hosted DM Sans, Fraunces and Caveat assets include their respective OFL licenses.
+- Guest planning stored on the current browser; account registration retains guest plans, while signing into an existing account does not merge them. Group collaboration requires an authenticated account.
+- A personal preparation/packing checklist per trip, excluded from shared group documents, and TXT plus ICS itinerary export. Calendar entries are all-day events with destination-local stop times in each description.
+- Installable web app (PWA) manifest, icons, safe-area-aware navigation, reduced-motion support and a public offline fallback. The service worker deliberately never caches authenticated pages, private user data or photos.
+
+### Run and preview
+
+Requires Node 22+ (tested with Node 24).
+
+```sh
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000 and select **Try as guest** to preview the app without a database. Live destination and place searches require network access. Set up the existing DATABASE_URL and optional GROQ_API_KEY for authenticated sync, group planning and AI. The existing database schema does not need a migration for the new personal checklist; it is stored within the trip document.
+
+### Install on phones and desktops
+
+Deploy the production build over HTTPS using the existing hosting instructions. On iOS/iPadOS use Safari's Share menu > Add to Home Screen; on Android use Chrome's Install app or Add to Home Screen menu. Supported desktop browsers also allow installation. Installation guidance is also available in Profile.
+
+This is a responsive, installable web application rather than separate native iOS/Android binaries. Apple App Store and Google Play distribution, device-level QA, and native capabilities require a subsequent release phase. Export the itinerary before going offline; live maps, routes and account sync need internet access. The offline fallback does not promise full offline app access.
+
+### Verification
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+New tests cover guest entry, personal checklist persistence, group privacy, and calendar export date/escaping/line folding. Test the production build on real iOS and Android devices before release.

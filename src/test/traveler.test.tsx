@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, afterAll, beforeEach, afterEach, expect, it, vi } from "vitest";
 import { emptyState, newDraftTrip, StoreProvider } from "@/lib/store";
 import { suggestMode } from "@/services/routing";
@@ -1538,7 +1538,7 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     fireEvent.change(screen.getByLabelText("Upload decoration"), { target: { files: [file] } });
     await screen.findByRole("button", { name: "Select ticket.png" });
     expect(compress).toHaveBeenCalledWith(file, 600, "image/png");
-    expect(cover().pieces.at(-1).src).toBe("/api/photos/ticket");
+    await waitFor(() => expect(cover().pieces.at(-1).src).toBe("/api/photos/ticket"));
     expect(read().trips[0].photos).toEqual(trip.photos);
     click("Next page");
     expect(screen.queryByRole("button", { name: "Select ticket.png" })).toBeNull();
@@ -1720,4 +1720,33 @@ it("fits only new review picks and keeps custom stop times and durations", async
     original,
     expect.objectContaining({ placeId: "added", start: 630 }),
   ]);
+});
+
+it("starts a local guest planning session without registering", async () => {
+  visit("/welcome");
+  fireEvent.click(await screen.findByRole("button", { name: "Try as guest" }));
+  expect(await screen.findByRole("heading", { name: "Your next adventure" })).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem("ans2sans:v3")!).user.id).toBe("local");
+});
+
+it("saves private preparation items, toggles completion and removes tasks", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/prepare");
+  const item = await screen.findByRole("checkbox", { name: "Confirm accommodation" });
+  fireEvent.click(item);
+  expect(item).toBeChecked();
+  fireEvent.change(screen.getByLabelText("New checklist item"), {
+    target: { value: "Pack camera" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getByRole("checkbox", { name: "Pack camera" })).toBeInTheDocument();
+  expect(
+    JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].preparation.some(
+      (p: { label: string }) => p.label === "Pack camera",
+    ),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Hide completed" }));
+  expect(screen.queryByRole("checkbox", { name: "Confirm accommodation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Remove Pack camera" }));
+  expect(screen.queryByRole("checkbox", { name: "Pack camera" })).toBeNull();
 });

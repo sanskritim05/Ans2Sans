@@ -199,14 +199,23 @@ function CreateTrip() {
           </Link>
         }
       />
-      <Steps current={step} total={6} labels={LABELS} />
+      <div className="journal-card rounded-2xl p-4 sm:p-5">
+        <Steps current={step} total={6} labels={LABELS} />
+        <div className="mt-3 hidden grid-cols-6 gap-1 text-center text-xs font-bold sm:grid">
+          {LABELS.map((label, i) => (
+            <span key={label} className={i + 1 === step ? "text-primary" : "text-muted-foreground"}>
+              {label}
+            </span>
+          ))}
+        </div>
+      </div>
       <div
         ref={stepPanel}
         key={step}
         tabIndex={-1}
         role="group"
         aria-label={`Step ${step} of 6: ${LABELS[step - 1]}`}
-        className="page-enter mt-6 space-y-5 outline-none"
+        className="journal-card page-enter mt-5 space-y-5 rounded-3xl p-4 outline-none sm:p-7"
       >
         {step === 1 && <StepDestination trip={trip} set={set} />}
         {step === 2 && <StepDates trip={trip} set={set} />}

@@ -9,9 +9,18 @@ import {
   Plane,
   Sparkles,
   X,
+  Search,
+  BookHeart,
+  Utensils,
+  CalendarDays,
+  Luggage,
 } from "lucide-react";
 import { FutureTrips } from "@/components/app/FutureTrips";
-import { Logo } from "@/components/app/Logo";
+import { Brand } from "@/components/app/Brand";
+import { FlightTrail } from "@/components/app/FlightTrail";
+import hero from "@/assets/hero.jpg";
+import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { NotificationBell } from "@/components/app/NotificationBell";
 import { Avatar } from "@/components/app/Nav";
 import { TripCard, TripLink } from "@/components/app/cards";
@@ -40,6 +49,8 @@ export const Route = createFileRoute("/")({
 
 function Home() {
   const { state, today, removeBucket } = useApp();
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
   const trips = state.trips;
   const active = trips.find((t) => tripPhase(t, today) === "active");
   const upcoming = trips
@@ -51,27 +62,122 @@ function Home() {
 
   return (
     <Page wide>
-      <header className="flex items-center justify-between">
-        <Link to="/" className="lg:invisible" aria-label="Ans2Sans home">
-          <Logo size="sm" />
+      <header className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-4">
+        <Link to="/" aria-label="Ans2Sans home" className="lg:hidden">
+          <Brand />
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-2">
           <NotificationBell />
           <Link to="/profile" aria-label="Profile">
             <Avatar name={state.user?.name ?? "T"} src={state.user?.avatar ?? null} />
           </Link>
         </div>
+        <div className="col-span-2 lg:col-span-1 lg:col-start-1 lg:row-start-1">
+          <p className="text-sm font-bold text-sea-strong">Welcome, {first}.</p>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">
+            Your next adventure
+          </h1>
+        </div>
       </header>
 
-      <section className="travel-gradient mt-7 rounded-3xl px-6 py-10 sm:p-14">
-        <p className="font-script text-2xl text-sea-strong">Hey, {first}!</p>
-        <h1 className="mt-2 text-5xl font-medium leading-tight tracking-tight sm:text-6xl">
-          Where to <em className="text-primary">next?</em>
-        </h1>
-        <Link to="/create-trip" className={pillButton({ size: "lg" }) + " group mt-7"}>
-          Plan a new trip{" "}
-          <Plane className="h-4 w-4 motion-safe:transition-transform motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:translate-x-1" />
-        </Link>
+      <section className="travel-hero relative grid overflow-hidden rounded-[2rem] bg-sea-strong text-white shadow-lift md:grid-cols-[1.1fr_1fr]">
+        <div className="relative z-10 p-7 sm:p-10 lg:p-12">
+          <p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-white/80">
+            <Compass className="size-4" /> Discover somewhere new
+          </p>
+          <h2 className="text-[clamp(2.7rem,5.1vw,4.8rem)] font-medium leading-[1.05] tracking-tight">
+            Where to <em className="text-[#f9dcb5]">next?</em>
+          </h2>
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/90 sm:text-base">
+            Dream up a getaway and make a plan that fits your pace, interests, and budget.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void navigate({ to: "/explore", search: query.trim() ? { q: query.trim() } : {} });
+            }}
+            className="mt-6 flex max-w-md items-center gap-2 rounded-2xl bg-card p-1.5 text-foreground"
+          >
+            <Search className="ml-2 size-5 shrink-0 text-muted-foreground" />
+            <input
+              aria-label="Search destinations"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search destinations..."
+              className="min-w-0 flex-1 bg-transparent px-1 text-base outline-none"
+            />
+            <button
+              aria-label="Search"
+              className="grid min-h-11 min-w-11 place-items-center rounded-xl bg-primary text-white"
+            >
+              <ArrowRight className="size-5" />
+            </button>
+          </form>
+          <Link
+            to="/create-trip"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-white/45 px-5 text-sm font-bold transition hover:bg-white/15"
+          >
+            <Plane className="size-4" /> Plan a new trip
+          </Link>
+          <FlightTrail className="absolute bottom-3 right-3 hidden h-20 w-32 text-white/35 xl:block" />
+        </div>
+        <div className="relative min-h-[180px] overflow-hidden md:min-h-full">
+          <img
+            src={hero}
+            alt="Balloons floating across a sunrise sky"
+            fetchPriority="high"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent md:bg-gradient-to-r md:from-sea-strong/50 md:to-transparent" />
+          <span className="absolute bottom-4 right-4 rounded-xl bg-white/90 px-3 py-2 text-xs font-bold text-foreground shadow-soft">
+            <MapPin className="mr-1 inline size-3" /> A world of possibilities
+          </span>
+        </div>
+      </section>
+
+      <section className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {(
+          [
+            {
+              to: "/trips",
+              title: "My trips",
+              value: trips.length ? trips.length + " saved trips" : "All your plans",
+              Icon: CalendarDays,
+              tone: "bg-sea-soft text-sea-strong",
+            },
+            {
+              to: "/bucket-list",
+              title: "Bucket list",
+              value: state.bucket.length
+                ? state.bucket.length + " saved places"
+                : "Save your favorites",
+              Icon: Heart,
+              tone: "bg-primary-soft text-primary",
+            },
+            {
+              to: "/food",
+              title: "Food & cafés",
+              value: "Find local favorites",
+              Icon: Utensils,
+              tone: "bg-peach text-foreground",
+            },
+            {
+              to: "/memories",
+              title: "Memories",
+              value: "Your travel journal",
+              Icon: BookHeart,
+              tone: "bg-lilac text-primary",
+            },
+          ] as const
+        ).map(({ to, title, value, Icon, tone }) => (
+          <Link key={to} to={to} className="journal-card tap flex min-w-0 flex-col rounded-2xl p-4">
+            <span className={`mb-3 grid size-10 place-items-center rounded-xl ${tone}`}>
+              <Icon className="size-5" />
+            </span>
+            <span className="font-bold">{title}</span>
+            <span className="mt-1 text-xs text-muted-foreground">{value}</span>
+          </Link>
+        ))}
       </section>
 
       {active && <ActiveCard tripId={active.id} />}
@@ -114,8 +220,15 @@ function Home() {
                   tone="bg-primary-soft"
                 />
               </div>
+              <Link
+                to="/trip/$id/prepare"
+                params={{ id: upcoming.id }}
+                className={pillButton({ variant: "outline" })}
+              >
+                <Luggage className="size-4" /> Prepare
+              </Link>
               <TripLink trip={upcoming} view="itinerary" className={pillButton()}>
-                View Itinerary <ArrowRight className="h-4 w-4" />
+                View itinerary <ArrowRight className="h-4 w-4" />
               </TripLink>
             </div>
           </article>
@@ -135,7 +248,26 @@ function Home() {
         </section>
       )}
 
-      <FutureTrips />
+      <FutureTrips title="Trip inspiration" subtitle="Discover your next destination" />
+      {!state.trips.length && (
+        <section className="mt-6 rounded-3xl border bg-card p-5 sm:p-6">
+          <h2 className="text-xl font-bold">Places to start exploring</h2>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {["Paris", "Kyoto", "New York", "Rome", "Singapore", "Barcelona"].map((city) => (
+              <Link
+                key={city}
+                to="/explore"
+                search={{ q: city }}
+                className="flex items-center gap-2 rounded-full border bg-background px-4 py-2.5 text-sm font-bold hover:border-primary hover:text-primary"
+              >
+                <MapPin className="size-4 text-sea" />
+                {city}
+                <ArrowRight className="size-3.5" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="mt-8">
         <SectionHeading

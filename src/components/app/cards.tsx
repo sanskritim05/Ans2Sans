@@ -251,14 +251,14 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
           ? "capsule"
           : "itinerary";
   return (
-    <article className="overflow-hidden rounded-3xl bg-card shadow-soft transition-shadow hover:shadow-lift">
-      <div className="travel-gradient relative h-36">
+    <article className="journal-card group overflow-hidden rounded-3xl transition-shadow hover:shadow-lift">
+      <div className="travel-gradient relative h-44 overflow-hidden sm:h-48">
         {city && (
           <img
             src={city.image}
             alt={city.name}
             loading="lazy"
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
         )}
         <div className="photo-fade absolute inset-0" />

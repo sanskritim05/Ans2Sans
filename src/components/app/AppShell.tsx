@@ -4,12 +4,13 @@ import { GroupSync } from "@/lib/group-sync";
 import { useApp } from "@/lib/store";
 import { placeholderImage } from "@/services/wiki";
 import { BottomNav, SideNav } from "./Nav";
+import { TripNav } from "./TripNav";
 
 const PUBLIC = ["/welcome", "/auth"];
 const FULLSCREEN = ["/welcome", "/auth", "/onboarding"];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { state } = useApp();
+  const { state, online } = useApp();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
@@ -31,13 +32,29 @@ export function AppShell({ children }: { children: ReactNode }) {
       void navigate({ to: "/welcome", search: path !== "/" ? { next: path } : {}, replace: true });
   }, [state.user, isPublic, navigate, path]);
 
+  const tripMatch = path.match(
+    /^\/trip\/([^/]+)\/(itinerary|map|prepare|budget|group|active|assistant|capsule|scrapbook)$/,
+  );
+  const trip = tripMatch ? state.trips.find((t) => t.id === tripMatch[1]) : undefined;
   if (!state.user && !isPublic) return null;
   if (full) return <>{children}</>;
   return (
     <>
       <GroupSync />
       <SideNav />
-      <div className="lg:pl-64">{children}</div>
+      <div className="app-content lg:pl-64">
+        {state.user?.id === "local" ? (
+          <div className="no-print bg-sea-soft px-4 py-2 text-center text-xs font-medium text-sea-strong">
+            Guest mode · saved on this device
+          </div>
+        ) : !online ? (
+          <div className="no-print bg-butter px-4 py-2 text-center text-xs font-bold">
+            Connection unavailable. Changes stay on this device.
+          </div>
+        ) : null}
+        {trip && <TripNav trip={trip} />}
+        {children}
+      </div>
       <BottomNav />
     </>
   );

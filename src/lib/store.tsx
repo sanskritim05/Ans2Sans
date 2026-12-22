@@ -203,7 +203,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             next = { ...local, user: session.user };
           else next = { ...emptyState(), user: session.user, onboarded: true };
         } else {
-          next = local ? { ...local, user: null } : emptyState();
+          next =
+            local?.user?.id === "local" ? local : local ? { ...local, user: null } : emptyState();
         }
       } catch {
         // Server unreachable: keep working from this device's copy.
@@ -229,16 +230,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {
       if (!warned.current)
         toast.error(
-          "This device's storage is full, but your trips are still saved to your account.",
+          state.user?.id === "local"
+            ? "Device storage is full. Recent guest changes may not survive a reload."
+            : "Device storage is full. Recent changes require a successful account sync.",
         );
       warned.current = true;
     }
-    if (!state.user || state.user.id === "local" || !online) return;
+    if (!state.user || state.user.id === "local") {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      flush.current = null;
+      return;
+    }
     const snapshot = JSON.stringify(state);
     if (snapshot === lastSaved.current) return;
     const userId = state.user.id;
     markUnsynced(userId);
     if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (!online) {
+      saveTimer.current = null;
+      flush.current = null;
+      return;
+    }
     const save = () => {
       saveTimer.current = null;
       flush.current = null;
@@ -255,6 +268,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     flush.current = save;
     saveTimer.current = setTimeout(save, 1200);
   }, [state, online]);
+
+  // Revalidate the current session before resuming account sync after a connection loss.
+  useEffect(() => {
+    const offline = () => setOnline(false);
+    const reconnect = async () => {
+      try {
+        const session = await fetchSession();
+        if (!state?.user || state.user.id === "local" || session.user?.id === state.user.id) {
+          setOnline(true);
+          setAi(session.ai);
+          setAiModel(session.aiModel);
+        }
+      } catch {
+        setOnline(false);
+      }
+    };
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", reconnect);
+    return () => {
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", reconnect);
+    };
+  }, [state?.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leaving the page with a save still queued: send it right away.
   useEffect(() => {
@@ -345,6 +381,9 @@ export function useApp() {
         status: "draft",
         step: 7,
         confirmed: false,
+        ...(src.preparation
+          ? { preparation: src.preparation.map((item) => ({ ...item, done: false })) }
+          : {}),
         photos: [],
         expenses: [],
         scrapbook: null,

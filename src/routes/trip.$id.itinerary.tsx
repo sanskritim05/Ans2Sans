@@ -24,6 +24,7 @@ import {
   Umbrella,
   Users,
   Wallet,
+  Luggage,
   Check,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -306,6 +307,20 @@ function Itinerary() {
           </Link>
         }
       />
+      {city?.image && (
+        <div className="travel-hero relative mb-5 h-36 overflow-hidden rounded-3xl sm:h-52">
+          <img
+            src={city.image}
+            alt={city.name}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+          <div className="absolute bottom-4 left-5 text-white">
+            <p className="text-sm font-bold">{city.country}</p>
+            <p className="font-display text-3xl font-bold">{city.name}</p>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Tag tone="blush">
           <CalendarHeart className="h-3.5 w-3.5" />
@@ -323,7 +338,10 @@ function Itinerary() {
           <Tag tone="sand">Not confirmed yet</Tag>
         )}
       </div>
-      <nav aria-label="Trip details" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
+      <nav
+        aria-label="Trip details"
+        className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3"
+      >
         <Link
           to="/trip/$id/budget"
           params={{ id }}
@@ -355,6 +373,19 @@ function Itinerary() {
           <span className="text-xs font-semibold sm:text-sm">
             {trip.travelers} {trip.travelers === 1 ? "traveler" : "travelers"}
             {trip.group?.shared ? ` · ${trip.group.members.length} joined` : ""}
+          </span>
+        </Link>
+        <Link
+          to="/trip/$id/prepare"
+          params={{ id }}
+          className={cn(detailButton, "col-span-2 bg-secondary sm:col-span-1")}
+        >
+          <span className="flex items-center gap-2 font-bold">
+            <Luggage className="size-4" /> Trip preparation{" "}
+            <ChevronRight className="ml-auto size-4" />
+          </span>
+          <span className="text-xs font-semibold sm:text-sm">
+            Packing list & itinerary downloads
           </span>
         </Link>
       </nav>

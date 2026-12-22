@@ -25,6 +25,7 @@ function Join() {
   const [joining, setJoining] = useState(false);
   const doc = useQuery({
     queryKey: ["group-preview", code],
+    enabled: state.user?.id !== "local",
     queryFn: async () => {
       const d = await groupGetFn({ data: { code } });
       if (d?.trip.cityData) registerCities([d.trip.cityData]);
@@ -49,6 +50,31 @@ function Join() {
     }
   };
 
+  if (state.user?.id === "local")
+    return (
+      <Page>
+        <div className="journal-card mx-auto max-w-md rounded-3xl p-7">
+          <h1 className="text-3xl font-bold">You've been invited!</h1>
+          <p className="mt-3 text-muted-foreground">
+            Create an account to keep your guest trips and join your friend's itinerary.
+          </p>
+          <Link
+            to="/auth"
+            search={{ mode: "signup", next: `/join/${code}` }}
+            className={pillButton({ className: "mt-5 w-full" })}
+          >
+            Create account
+          </Link>
+          <Link
+            to="/auth"
+            search={{ mode: "login", next: `/join/${code}` }}
+            className={pillButton({ variant: "outline", className: "mt-2 w-full" })}
+          >
+            Log in instead
+          </Link>
+        </div>
+      </Page>
+    );
   return (
     <Page>
       <div className="relative mx-auto max-w-md overflow-hidden rounded-[2rem] bg-card shadow-lift">

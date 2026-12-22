@@ -1,3 +1,4 @@
+import type { PrepItem } from "./preparation";
 import type { TemperatureUnit } from "./temperature";
 export type Interest =
   | "Nature"
@@ -238,6 +239,8 @@ export type Trip = {
   places: TripPlace[];
   /** Personal reminders follow a place across day changes, outside the shared plan. */
   placeNotes?: Record<string, string>;
+  /** Personal packing and preparation list. Never published to group members. */
+  preparation?: PrepItem[];
   passed: string[]; // swiped left
   days: Day[];
   unscheduled: { placeId: string; reason: string }[];

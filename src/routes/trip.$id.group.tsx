@@ -65,6 +65,25 @@ function Group() {
       </Page>
     );
 
+  if (state.user?.id === "local")
+    return (
+      <Page>
+        <PageHeader title="Plan together" subtitle={trip.name} />
+        <EmptyState
+          icon={<Users className="size-6" />}
+          title="Invite friends with a free account"
+          body="Your guest plan stays on this device. Create an account to keep it and share your trip with friends."
+        >
+          <Link
+            to="/auth"
+            search={{ mode: "signup", next: `/trip/${id}/group` }}
+            className={pillButton()}
+          >
+            Create account
+          </Link>
+        </EmptyState>
+      </Page>
+    );
   const g = trip.group;
   const userId = state.user?.id;
   const canShare = !!userId && userId !== "local" && online;
