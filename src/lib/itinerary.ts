@@ -1,3 +1,5 @@
+import { distanceKm, sameStop, uniquePicks } from "./place-identity";
+export { distanceKm } from "./place-identity";
 import { crowdAt } from "./crowds";
 import { addDays, tripLength, fmtTime } from "./dates";
 import type { Activity, Day, Mode, Pace, Place, TripPlace } from "./types";
@@ -5,23 +7,13 @@ import type { Activity, Day, Mode, Pace, Place, TripPlace } from "./types";
 export const PACE_CAPACITY: Record<Pace, number> = {
   relaxed: 6 * 60,
   balanced: 7.5 * 60,
-  packed: 9 * 60,
+  packed: 12 * 60,
 };
 const DAY_END = 21 * 60; // latest a stop may start
 type Meal = NonNullable<Activity["meal"]>;
 export const mealLabels = { lunch: "Lunch", snack: "Café", dinner: "Dinner" };
 export const mealStart = { lunch: 11 * 60 + 45, snack: 0, dinner: 18 * 60 + 30 };
 const mealLatest = { lunch: 14 * 60, snack: 16 * 60 + 30, dinner: 21 * 60 };
-
-export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6371;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 /** Estimated travel minutes between two places (straight line × 1.3 detour factor). */
 export function travelMinutes(a: Place, b: Place, mode: Mode) {
@@ -350,10 +342,56 @@ export function generateItinerary(input: GenerateInput): GenerateResult {
 // About three quarters of a mile between neighborhoods.
 const NEIGHBORHOOD_GAP_KM = 1.2;
 
+// Retry leftover picks only while building new days. A food listing may be a
+// market or showroom. Keep an outing between food stops without requiring a meal.
+function retryPlace(days: Day[], place: Place, input: GenerateInput, cap: number) {
+  const { lookup, mode, startHour } = input;
+  let best: { score: number; day: Day; items: Activity[] } | undefined;
+  const food = (a: Activity | undefined) => !!a?.placeId && lookup(a.placeId)?.category === "Food";
+  for (const [index, day] of days.entries()) {
+    if (place.eventDate && place.eventDate !== day.date) continue;
+    const acts = day.activities;
+    const originalKm = routeKm(acts, lookup);
+    const stop: Activity = {
+      id: place.id + "-d" + index,
+      kind: "place",
+      placeId: place.id,
+      start: 0,
+      duration: place.duration,
+      travelMin: 0,
+      status: "pending",
+    };
+    for (let i = 0; i <= acts.length; i++) {
+      if (place.category === "Food" && (food(acts[i - 1]) || food(acts[i]))) continue;
+      const { activities: items, conflicts } = layoutDay(
+        [...acts.slice(0, i), stop, ...acts.slice(i)],
+        lookup,
+        startHour * 60,
+        mode,
+      );
+      if (
+        conflicts.length ||
+        items.some((a) => (a.meal ? a.start > mealLatest[a.meal] : a.start >= DAY_END))
+      )
+        continue;
+      const used = items.reduce((sum, a) => sum + a.duration + a.travelMin, 0);
+      if (used > cap) continue;
+      const score =
+        (routeKm(items, lookup) - originalKm) * 20 +
+        (used / cap) * 30 +
+        Math.max(0, daySpan(items) - daySpan(acts) - place.duration);
+      if (!best || score < best.score) best = { score, day, items };
+    }
+  }
+  if (!best) return false;
+  best.day.activities = best.items;
+  return true;
+}
+
 function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateResult {
   const n = tripLength(input.startDate, input.endDate);
   const cap = PACE_CAPACITY[input.pace];
-  const pool = input.selected
+  const pool = uniquePicks(input.selected, input.lookup)
     .map((s) => ({ s, place: input.lookup(s.placeId) }))
     .filter((x): x is { s: TripPlace; place: Place } => !!x.place)
     .sort(
@@ -465,22 +503,41 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
     }
   }
 
-  const unscheduled = remaining.map(({ s, place }) => ({
-    placeId: place.id,
-    reason: place.eventDate
-      ? `This pop-up is only available on ${place.eventDate}. Check your dates and schedule.`
-      : place.category === "Food"
-        ? "No suitable meal or coffee break was available during opening hours."
-        : place.close - place.open < place.duration / 60
-          ? `${place.name} isn't open long enough for a full visit.`
-          : `${s.priority ? "Must-visit, but it " : "It "}didn't fit into ${n} day${n > 1 ? "s" : ""} at a ${input.pace} pace. Try adding a day or removing a stop.`,
-  }));
+  const unscheduled = remaining
+    .filter(({ place }) => !retryPlace(days, place, input, cap))
+    .map(({ place }) => ({
+      placeId: place.id,
+      reason: place.eventDate
+        ? `This pop-up is only available on ${place.eventDate}. Check your dates and schedule.`
+        : place.category === "Food"
+          ? "No open slot found with a stop between meals."
+          : place.close - place.open < place.duration / 60
+            ? `${place.name} isn't open long enough for a full visit.`
+            : "No open slot found within the selected pace and opening hours.",
+    }));
   return { days, unscheduled };
 }
 
 /** Rough check of whether selected places fit the trip. */
-export function capacityCheck(selected: Place[], days: number, pace: Pace) {
-  const need = selected.reduce((s, p) => s + p.duration + 25, 0);
+export function capacityCheck(selected: Place[], days: number, pace: Pace, mode: Mode = "walk") {
+  // Estimate transfers with the same distances as the planner, excluding overnight gaps.
+  const left = [...selected];
+  const legs: number[] = [];
+  let current = left.pop();
+  while (current && left.length) {
+    const here = current;
+    let nearest = 0;
+    for (let i = 1; i < left.length; i++)
+      if (distanceKm(here, left[i]!) < distanceKm(here, left[nearest]!)) nearest = i;
+    current = left.splice(nearest, 1)[0]!;
+    legs.push(travelMinutes(here, current, mode));
+  }
+  const need =
+    selected.reduce((sum, p) => sum + p.duration, 0) +
+    legs
+      .sort((a, b) => b - a)
+      .slice(Math.max(0, days - 1))
+      .reduce((a, b) => a + b, 0);
   const have = days * PACE_CAPACITY[pace];
   return { need, have, over: need > have, ratio: have ? need / have : 0 };
 }
@@ -495,7 +552,13 @@ export function findStopSlot(
   floor = 0,
 ) {
   const acts = day.activities;
-  if ((place.eventDate && place.eventDate !== day.date) || acts.some((a) => a.placeId === place.id))
+  if (
+    (place.eventDate && place.eventDate !== day.date) ||
+    acts.some(
+      (a) =>
+        a.placeId && sameStop(a.placeId, place.id, (id) => (id === place.id ? place : lookup(id))),
+    )
+  )
     return;
   let best: { day: Day; score: number; start: number } | undefined;
   let first = 0;

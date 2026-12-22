@@ -1,4 +1,5 @@
-import { distanceKm } from "@/lib/itinerary";
+import { distanceKm, normalizeName } from "@/lib/place-identity";
+export { normalizeName } from "@/lib/place-identity";
 import type { Category, City, Place } from "@/lib/types";
 import { timeoutSignal } from "./http";
 import { placeholderImage } from "./wiki";
@@ -16,15 +17,6 @@ export type Venue = {
   eventDate?: string;
   hours?: [number, number] | undefined;
 };
-
-export const normalizeName = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 // Accept common spellings without changing how names are displayed.
 export function placeQuery(query: string) {

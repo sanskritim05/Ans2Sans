@@ -75,6 +75,7 @@ function Review() {
     rows.map((r) => r.place),
     days,
     trip.pace,
+    trip.transport,
   );
   const totalTime = rows.reduce((s, r) => s + r.place.duration, 0);
   const totalCost = rows.reduce((s, r) => s + r.place.cost, 0) * trip.travelers;
@@ -113,7 +114,7 @@ function Review() {
     const out: string[] = [];
     for (const r of sorted) {
       if (need <= cap.have) break;
-      need -= r.place.duration + 25;
+      need -= r.place.duration;
       out.push(r.place.id);
     }
     return out;
@@ -246,8 +247,9 @@ function Review() {
         <div className="mt-3 rounded-2xl bg-butter/80 p-4 text-sm">
           <p className="flex items-start gap-2 font-semibold">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-primary-strong" />
-            That's about {fmtDuration(cap.need)} of sightseeing for {fmtDuration(cap.have)} of{" "}
-            {trip.pace} days, so not everything will fit. Must-visits always get priority.
+            That's about {fmtDuration(cap.need)} including estimated travel for{" "}
+            {fmtDuration(cap.have)} of {trip.pace} days. Some stops may need more time. Must-visits
+            always get priority.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={addDay} className={pillButton({ variant: "dark", size: "xs" })}>

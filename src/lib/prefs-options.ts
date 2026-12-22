@@ -120,7 +120,12 @@ export const PACE_STOPS: Stop<Pace>[] = [
     icon: Snail,
   },
   { value: "balanced", label: "Balanced", desc: "A good mix of seeing and resting", icon: Gauge },
-  { value: "packed", label: "Packed", desc: "See everything, sleep on the plane", icon: Rocket },
+  {
+    value: "packed",
+    label: "Packed",
+    desc: "Up to 12 hours of stops and travel per day",
+    icon: Rocket,
+  },
 ];
 
 export const WALKING_STOPS: Stop<Trip["walking"]>[] = [
