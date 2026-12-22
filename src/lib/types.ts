@@ -159,13 +159,13 @@ export type Expense = {
 };
 
 export type ScrapbookTheme = "blush" | "sea" | "sand";
-export type PageLayout = "grid" | "collage" | "hero" | "strip";
+export type PageLayout = "template" | "grid" | "collage" | "hero" | "strip";
 export type BookPiece = {
   id: string;
   name: string;
   src?: string;
   letter?: string;
-  ink?: "blue" | "wine";
+  ink?: "blue" | "wine" | "chrome";
   x: number;
   y: number;
   size: number;
@@ -174,7 +174,17 @@ export type BookPiece = {
   flipY?: boolean;
 };
 export type BookDesign = {
-  frame: "plain" | "gingham" | "blue" | "film";
+  frame:
+    | "plain"
+    | "gingham"
+    | "blue"
+    | "film"
+    | "lace"
+    | "vinyl"
+    | "noir"
+    | "checkers"
+    | "cocoa"
+    | "merlot";
   pieces: BookPiece[];
 };
 export type Scrapbook = {

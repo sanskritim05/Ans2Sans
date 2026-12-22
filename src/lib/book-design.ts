@@ -40,6 +40,12 @@ export const templates = {
   "Blue skies": ["blue", 9, 6, 2],
   Mixtape: ["film", 25, 1, 22],
   Postcard: ["plain", 10, 21, 11],
+  "Love letters": ["lace", 11, 4, 5],
+  "Side A": ["vinyl", 20, 3, 0],
+  "Midnight disco": ["noir", 22, 1, 18],
+  "Lucky night": ["checkers", 3, 1, 20],
+  "Sepia days": ["cocoa", 25, 6, 7],
+  "Side B": ["merlot", 21, 4, 19],
 } as const;
 export type Template = keyof typeof templates;
 export const templateNames = Object.keys(templates) as Template[];
@@ -59,12 +65,13 @@ export function template(name: Template, cover: boolean): BookDesign {
   const [frame, corner, top, bottom] = templates[name];
   const paper = sticker(corner, "corner", 10, 90, 22);
   if (paperCorner(paper)) paper.fitCorner = true;
+  if (!paper.fitCorner) Object.assign(paper, { x: 13, y: 89, size: 19, angle: -12 });
   return {
     frame,
     pieces: [
       paper,
-      sticker(top, "top", cover ? 65 : 91, 10, 13, 10),
-      sticker(bottom, "bottom", cover ? 33 : 90, cover ? 48 : 89, 14, -14),
+      sticker(top, "top", cover ? 74 : 90, cover ? 13 : 9, cover ? 18 : 13, 10),
+      sticker(bottom, "bottom", cover ? 27 : 88, cover ? 49 : 89, 14, -14),
     ],
   };
 }

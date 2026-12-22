@@ -1613,6 +1613,21 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     click("Select ticket.png");
     click("Remove element");
     expect(cover().pieces).toHaveLength(4);
+    click("Letters & numbers");
+    click("Add letter N");
+    click("Cherry");
+    click("Add number 2");
+    expect(cover().pieces.slice(-2)).toMatchObject([
+      { letter: "N", ink: "wine" },
+      { letter: "2", ink: "wine" },
+    ]);
+    click("Side B");
+    expect(cover().frame).toBe("merlot");
+    expect(screen.getByLabelText("Select 2").querySelector("svg[data-bubble]")).toHaveAttribute(
+      "data-bubble",
+      "2",
+    );
+    expect(cover().pieces).toHaveLength(6);
   } finally {
     compress.mockRestore();
   }
@@ -1669,6 +1684,17 @@ it("previews a future stop photo without checking in or changing the real scrapb
     fireEvent.click(screen.getByRole("button", { name: "Customize" }));
     fireEvent.click(screen.getByRole("button", { name: "Mixtape" }));
     expect(read().testScrapbook.designs["day0-0"].frame).toBe("film");
+    fireEvent.change(screen.getByLabelText("Caption"), { target: { value: "Best day ever" } });
+    fireEvent.click(screen.getByRole("button", { name: "Collage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Midnight disco" }));
+    expect(screen.getByRole("button", { name: "Template" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      document.querySelector(".memory-spread [data-mount=camera] .memory-shot"),
+    ).toHaveAttribute("src", "data:image/jpeg;base64,/9j/test");
+    expect(screen.getAllByText("Best day ever").length).toBeGreaterThan(0);
     expect(read().scrapbook).toBeNull();
     expect(read().testPhotos).toHaveLength(1);
     expect(read().photos).toHaveLength(0);

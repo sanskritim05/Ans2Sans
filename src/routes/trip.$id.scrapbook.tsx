@@ -1,3 +1,4 @@
+import { MemoryPhoto, PaperArt, TemplatePhotos } from "@/components/app/BookArt";
 import { BookTools, Decorations } from "@/components/app/BookDecor";
 import { template, templateNames } from "@/lib/book-design";
 import type { BookDesign, BookPiece } from "@/lib/types";
@@ -48,12 +49,12 @@ const THEMES: Record<ScrapbookTheme, { bg: string; label: string; accent: string
 };
 const STICKERS = [Plane, Shell, MapPin, Sun, Flower2, Mail, Waves, Camera];
 const LAYOUTS: { k: PageLayout; label: string }[] = [
+  { k: "template", label: "Template" },
   { k: "grid", label: "▦ Grid" },
   { k: "collage", label: "Collage" },
   { k: "hero", label: "Hero" },
   { k: "strip", label: "Film strip" },
 ];
-const DEFAULT_LAYOUTS: PageLayout[] = ["grid", "collage", "hero", "strip"];
 
 export function assembleScrapbook(trip: Trip): Scrapbook {
   return {
@@ -139,7 +140,7 @@ function ScrapbookPage() {
     ...sb.order.map((pid) => byId[pid]).filter((p): p is Photo => !!p),
     ...trip.photos.filter((p) => !sb.order.includes(p.id)),
   ].filter((p) => !sb.removed.includes(p.id));
-  const cover = byId[sb.coverPhotoId ?? ""] ?? ordered[0];
+  const cover = ordered.find((p) => p.id === sb.coverPhotoId) ?? ordered[0];
   const pages: PageDef[] = [{ key: "cover", kind: "cover" }];
   trip.days.forEach((_, di) => {
     const ps = ordered.filter((p) => p.day === di);
@@ -153,7 +154,7 @@ function ScrapbookPage() {
     (pg.kind === "map"
       ? { frame: "plain" as const, pieces: [] }
       : template(templateNames[pages.indexOf(pg) % templateNames.length]!, pg.kind === "cover"));
-  const editPage = (fn: (d: BookDesign) => BookDesign) =>
+  const editPage = (fn: (d: BookDesign) => BookDesign, applyTemplate = false) =>
     updateBook((t) => {
       const book = t.scrapbook ?? assembleScrapbook(t);
       const designs = book.designs ?? {};
@@ -161,11 +162,15 @@ function ScrapbookPage() {
         ...t,
         scrapbook: {
           ...book,
+          ...(applyTemplate && page.kind === "day"
+            ? { layouts: { ...book.layouts, [page.key]: "template" as const } }
+            : {}),
           designs: { ...designs, [page.key]: fn(designs[page.key] ?? designOf(page)) },
         },
       };
     });
-  const change = (design: BookDesign) => editPage(() => design);
+  const change = (design: BookDesign, applyTemplate = false) =>
+    editPage(() => design, applyTemplate);
   const append = (piece: BookPiece) => editPage((d) => ({ ...d, pieces: [...d.pieces, piece] }));
   const visited = trip.days
     .flatMap((d) => d.activities)
@@ -173,8 +178,7 @@ function ScrapbookPage() {
     .map((a, i) => ({ place: getPlace(a.placeId)!, n: i + 1, status: "done" as const }))
     .filter((s) => s.place);
 
-  const layoutOf = (pg: PageDef) =>
-    sb.layouts?.[pg.key] ?? DEFAULT_LAYOUTS[pages.indexOf(pg) % DEFAULT_LAYOUTS.length]!;
+  const layoutOf = (pg: PageDef) => sb.layouts?.[pg.key] ?? "template";
   const movePhoto = (pid: string, dir: -1 | 1) => {
     const arr = ordered.map((p) => p.id);
     const i = arr.indexOf(pid);
@@ -197,104 +201,118 @@ function ScrapbookPage() {
     }
   };
 
-  const renderPage = (pg: PageDef, interactive = false) => (
-    <div
-      key={pg.key}
-      data-frame={designOf(pg).frame}
-      className={cn(
-        "print-page paper relative isolate aspect-[3/4] w-full overflow-hidden rounded-[1.5rem] p-6 shadow-lift mx-auto max-w-[38rem]",
-        theme.bg,
-      )}
-    >
-      <Decorations
+  const renderPage = (pg: PageDef, interactive = false) => {
+    const design = designOf(pg);
+    return (
+      <div
         key={pg.key}
-        editing={interactive && editing}
-        design={designOf(pg)}
-        selected={selected}
-        select={select}
-        change={change}
-      />
-      <span className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm" aria-hidden />
-      {pg.kind === "cover" && (
-        <div className="flex h-full flex-col items-center justify-center text-center">
-          {cover && (
-            <figure className="polaroid w-1/2 max-w-56 -rotate-3">
-              <img
-                src={cover.src}
-                alt="Cover"
-                className="aspect-square w-full rounded-sm object-cover"
+        data-frame={design.frame}
+        className={cn(
+          "print-page paper relative isolate aspect-[3/4] w-full overflow-hidden rounded-[1.5rem] p-6 shadow-lift mx-auto max-w-[38rem]",
+          theme.bg,
+        )}
+      >
+        <PaperArt frame={design.frame} />
+        <Decorations
+          key={pg.key}
+          editing={interactive && editing}
+          design={design}
+          selected={selected}
+          select={select}
+          change={change}
+        />
+        <span className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm" aria-hidden />
+        {pg.kind === "cover" && (
+          <div className="journal-cover flex h-full flex-col items-center justify-center text-center">
+            {cover && (
+              <MemoryPhoto
+                frame={design.frame}
+                index={0}
+                photo={cover}
+                caption={sb.captions[cover.id] ?? cover.caption}
               />
-            </figure>
-          )}
-          <p className={cn("mt-6 font-script text-2xl", theme.accent)}>a travel journal</p>
-          <h2 className="text-3xl font-semibold leading-tight sm:text-4xl">{sb.title}</h2>
-          <p className="mt-1 text-sm font-bold">
-            {city?.name}, {city?.country} · {formatRange(trip.startDate, trip.endDate)}
-          </p>
-          {sb.notes["cover"] && <p className="mt-2 font-script text-xl">{sb.notes["cover"]}</p>}
-          <span className="absolute bottom-6 right-6 rotate-12 rounded-md border-2 border-dashed border-sea px-2 py-1 font-display text-xs font-bold text-sea">
-            POSTCARD · {city?.country.toUpperCase()}
-          </span>
-        </div>
-      )}
-      {pg.kind === "day" && (
-        <div className="flex h-full flex-col">
-          <h3 className="text-2xl font-semibold">
-            Day {(pg.day ?? 0) + 1}{" "}
-            <span className={cn("font-script text-xl", theme.accent)}>
-              {formatShort(trip.days[pg.day ?? 0]?.date ?? trip.startDate)}
+            )}
+            <div className="journal-cover-copy">
+              <p className={cn("font-script text-[4.6cqw]", theme.accent)}>a travel journal</p>
+              <h2 className="text-[6.6cqw] font-semibold leading-tight">{sb.title}</h2>
+              <p className="mt-1 text-[2.8cqw] font-bold">
+                {city?.name}, {city?.country} · {formatRange(trip.startDate, trip.endDate)}
+              </p>
+              {sb.notes["cover"] && (
+                <p className="mt-2 font-script text-[4cqw]">{sb.notes["cover"]}</p>
+              )}
+            </div>
+            <span className="absolute bottom-[5%] right-[6%] rotate-6 rounded-md border-2 border-dashed border-sea bg-[#fff8ea] px-2 py-1 font-display text-[2.2cqw] font-bold text-sea">
+              POSTCARD · {city?.country.toUpperCase()}
             </span>
-          </h3>
-          <DayPhotos
-            photos={pg.photos ?? []}
-            layout={layoutOf(pg)}
-            caption={(p) => sb.captions[p.id] ?? p.caption}
-            by={trip.group ? (p) => p.by : undefined}
-          />
-          {sb.notes[pg.key] && <p className="mt-2 font-script text-xl">{sb.notes[pg.key]}</p>}
-        </div>
-      )}
-      {pg.kind === "map" && (
-        <div className="flex h-full flex-col">
-          <h3 className="text-2xl font-semibold">Where we wandered</h3>
-          <MapView className="mt-3 min-h-48 flex-1" stops={visited} interactive={false} />
-          {sb.notes["map"] && <p className="mt-2 font-script text-xl">{sb.notes["map"]}</p>}
-        </div>
-      )}
-      {pg.kind === "closing" && (
-        <div className="flex h-full flex-col items-center justify-center text-center">
-          <p className={cn("font-script text-3xl", theme.accent)}>until next time…</p>
-          <h3 className="mt-2 text-3xl font-semibold">Trip highlights</h3>
-          <ul className="mt-4 space-y-1 text-sm font-bold">
-            <li className="flex items-center justify-center gap-1.5">
-              <Camera className="h-4 w-4 text-primary" />
-              {ordered.length} memories captured
-            </li>
-            <li className="flex items-center justify-center gap-1.5">
-              <MapPin className="h-4 w-4 text-primary" />
-              {visited.length} places visited
-            </li>
-            <li className="flex items-center justify-center gap-1.5">
-              <CalendarDays className="h-4 w-4 text-primary" />
-              {trip.days.length} days in {city?.name}
-            </li>
-          </ul>
-          <p className="mt-6 max-w-sm font-script text-2xl">
-            {sb.notes["closing"] ?? "What an adventure."}
-          </p>
-          <div className="mt-6 flex gap-3 text-primary" aria-hidden>
-            {STICKERS.slice(0, 4).map((Icon, i) => (
-              <Icon
-                key={i}
-                className="h-7 w-7"
-                style={{ transform: `rotate(${[-8, 6, -4, 10][i]}deg)` }}
-              />
-            ))}
           </div>
-        </div>
-      )}
-    </div>
-  );
+        )}
+        {pg.kind === "day" && (
+          <div className="flex h-full flex-col">
+            <h3 className="journal-label text-2xl font-semibold">
+              Day {(pg.day ?? 0) + 1}{" "}
+              <span className={cn("font-script text-xl", theme.accent)}>
+                {formatShort(trip.days[pg.day ?? 0]?.date ?? trip.startDate)}
+              </span>
+            </h3>
+            <DayPhotos
+              frame={design.frame}
+              photos={pg.photos ?? []}
+              layout={layoutOf(pg)}
+              caption={(p) => sb.captions[p.id] ?? p.caption}
+              by={trip.group ? (p) => p.by : undefined}
+            />
+            {sb.notes[pg.key] && (
+              <p className="journal-label journal-note mt-2 font-script">{sb.notes[pg.key]}</p>
+            )}
+          </div>
+        )}
+        {pg.kind === "map" && (
+          <div className="flex h-full flex-col">
+            <h3 className="journal-label text-2xl font-semibold">Where we wandered</h3>
+            <MapView className="mt-3 min-h-48 flex-1" stops={visited} interactive={false} />
+            {sb.notes["map"] && (
+              <p className="journal-label journal-note mt-2 font-script">{sb.notes["map"]}</p>
+            )}
+          </div>
+        )}
+        {pg.kind === "closing" && (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <div className="journal-cover-copy">
+              <p className={cn("font-script text-3xl", theme.accent)}>until next time…</p>
+              <h3 className="mt-2 text-3xl font-semibold">Trip highlights</h3>
+              <ul className="mt-4 space-y-1 text-sm font-bold">
+                <li className="flex items-center justify-center gap-1.5">
+                  <Camera className="h-4 w-4 text-primary" />
+                  {ordered.length} memories captured
+                </li>
+                <li className="flex items-center justify-center gap-1.5">
+                  <MapPin className="h-4 w-4 text-primary" />
+                  {visited.length} places visited
+                </li>
+                <li className="flex items-center justify-center gap-1.5">
+                  <CalendarDays className="h-4 w-4 text-primary" />
+                  {trip.days.length} days in {city?.name}
+                </li>
+              </ul>
+              <p className="mt-6 max-w-sm font-script text-2xl">
+                {sb.notes["closing"] ?? "What an adventure."}
+              </p>
+              <div className="mt-6 flex gap-3 text-primary" aria-hidden>
+                {STICKERS.slice(0, 4).map((Icon, i) => (
+                  <Icon
+                    key={i}
+                    className="h-7 w-7"
+                    style={{ transform: `rotate(${[-8, 6, -4, 10][i]}deg)` }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <Page wide>
@@ -554,16 +572,20 @@ function Polaroid({
 
 /** One page of photos in the chosen layout. */
 function DayPhotos({
+  frame,
   photos,
   layout,
   caption,
   by,
 }: {
+  frame: BookDesign["frame"];
   photos: Photo[];
   layout: PageLayout;
   caption: (p: Photo) => string;
   by?: ((p: Photo) => string | undefined) | undefined;
 }) {
+  if (layout === "template")
+    return <TemplatePhotos frame={frame} photos={photos} caption={caption} by={by} />;
   if (layout === "collage") {
     const spots = [
       { l: "2%", t: "4%" },

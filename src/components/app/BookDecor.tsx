@@ -1,3 +1,5 @@
+import { TemplatePreview } from "./BookArt";
+import { BubbleLetter } from "./BubbleLetter";
 import { useRef, useState } from "react";
 import { ArrowDownToLine, ArrowUpToLine, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -20,7 +22,7 @@ type Props = {
   design: BookDesign;
   selected: string;
   select: (id: string) => void;
-  change: (design: BookDesign) => void;
+  change: (design: BookDesign, applyTemplate?: boolean) => void;
 };
 export function Decorations({
   design,
@@ -58,17 +60,7 @@ export function Decorations({
           };
         };
         const content = p.letter ? (
-          <span
-            className="flex aspect-square w-full items-center justify-center font-display font-black leading-none shadow-md"
-            style={{
-              background: p.ink === "blue" ? "#223d53" : "#72243a",
-              color: "#f7e7cb",
-              fontSize: "80cqw",
-              clipPath: "polygon(3% 2%,97% 0,100% 94%,5% 100%)",
-            }}
-          >
-            {p.letter}
-          </span>
+          <BubbleLetter letter={p.letter} ink={p.ink} />
         ) : (
           <img
             className="block aspect-square w-full select-none object-contain drop-shadow-sm"
@@ -159,7 +151,7 @@ export function BookTools({
   const { uid, state } = useApp();
   const [busy, setBusy] = useState(false);
   const [category, choose] = useState<keyof typeof categories>("Favorites");
-  const [ink, setInk] = useState(false);
+  const [ink, setInk] = useState<NonNullable<BookPiece["ink"]>>("chrome");
   const current = design.pieces.find((p) => p.id === selected);
   const update = (patch: Partial<BookPiece>) =>
     change({
@@ -293,29 +285,35 @@ export function BookTools({
       )}
       <div>
         <h4 className="mb-2 text-sm font-bold">Templates · keeps your added pieces</h4>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-4">
           {[...templateNames, "Plain" as const].map((name) => {
             const next: BookDesign =
               name === "Plain" ? { frame: "plain", pieces: [] } : template(name, cover);
             return (
               <button
                 key={name}
-                className="flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold hover:bg-secondary"
+                aria-pressed={
+                  design.frame === next.frame &&
+                  (next.frame !== "plain" ||
+                    (name === "Plain") === !design.pieces.some((p) => p.id === "corner"))
+                }
+                className="rounded-xl border p-1.5 text-xs font-bold hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-secondary"
                 onClick={() => {
-                  change({
-                    ...next,
-                    pieces: [
-                      ...next.pieces,
-                      ...design.pieces.filter((p) => !["corner", "top", "bottom"].includes(p.id)),
-                    ],
-                  });
+                  change(
+                    {
+                      ...next,
+                      pieces: [
+                        ...next.pieces,
+                        ...design.pieces.filter((p) => !["corner", "top", "bottom"].includes(p.id)),
+                      ],
+                    },
+                    true,
+                  );
                   select("");
                 }}
               >
-                {next.pieces[1] && (
-                  <img className="size-7 object-contain" alt="" src={next.pieces[1].src} />
-                )}
-                {name}
+                <TemplatePreview design={next} />
+                <span className="mt-1 block">{name}</span>
               </button>
             );
           })}
@@ -329,9 +327,21 @@ export function BookTools({
         ))}
       </div>
       {category === "Letters & numbers" && (
-        <button className="text-sm font-bold underline" onClick={() => setInk(!ink)}>
-          Switch to {ink ? "burgundy" : "blue"} lettering
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-bold">Bubble finish</span>
+          {(["chrome", "wine", "blue"] as const).map((color) => (
+            <Chip
+              key={color}
+              selected={(current?.letter ? (current.ink ?? "chrome") : ink) === color}
+              onClick={() => {
+                setInk(color);
+                if (current?.letter) update({ ink: color });
+              }}
+            >
+              {{ chrome: "Silver", wine: "Cherry", blue: "Blue" }[color]}
+            </Chip>
+          ))}
+        </div>
       )}
       <div className="grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-6">
         {categories[category].map((i) => (
@@ -349,18 +359,14 @@ export function BookTools({
           Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").map((letter, i) => (
             <button
               key={letter}
-              aria-label={`Add letter ${letter}`}
-              className="aspect-square rounded-sm font-display text-2xl font-bold text-[#f7e7cb]"
-              style={{
-                background: ink ? "#223d53" : "#72243a",
-                transform: `rotate(${i % 2 ? 3 : -3}deg)`,
-              }}
+              aria-label={`Add ${i < 26 ? "letter" : "number"} ${letter}`}
+              className="aspect-square rounded-xl bg-secondary/60 p-1 transition hover:scale-110"
               onClick={() =>
                 add({
                   id: uid("piece"),
                   name: letter,
                   letter,
-                  ink: ink ? "blue" : "wine",
+                  ink: current?.letter ? (current.ink ?? "chrome") : ink,
                   size: 11,
                   x: current?.letter && current.x < 84 ? current.x + 11 : 12,
                   y: current?.letter ? position(current.y + (current.x < 84 ? 0 : 10)) : 45,
@@ -368,7 +374,10 @@ export function BookTools({
                 })
               }
             >
-              {letter}
+              <BubbleLetter
+                letter={letter}
+                ink={current?.letter ? (current.ink ?? "chrome") : ink}
+              />
             </button>
           ))}
       </div>
