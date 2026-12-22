@@ -30,6 +30,7 @@ export const modeLabel: Record<Mode, string> = { walk: "walk", transit: "transit
 
 export function Timeline({
   activities,
+  currency,
   placeNotes,
   photoAction,
   startMin,
@@ -44,6 +45,7 @@ export function Timeline({
   rainy,
 }: {
   activities: Activity[];
+  currency: string;
   photoAction?: (activity: Activity) => React.ReactNode;
   placeNotes?: Record<string, string> | undefined;
   startMin?: number;
@@ -218,7 +220,13 @@ export function Timeline({
                         </span>
                         <span className="flex items-center gap-0.5">
                           <Wallet className="h-3 w-3" />
-                          {place.cost ? `~${money(place.cost)}` : "Free"}
+                          {a.costOverride != null
+                            ? a.costOverride === 0
+                              ? "Free"
+                              : money(a.costOverride, currency) + " per person"
+                            : place.cost
+                              ? "~" + money(place.cost, currency)
+                              : "Free"}
                         </span>
                         <span>Typical hours · {fmtHours(place.open, place.close)}</span>
                       </div>

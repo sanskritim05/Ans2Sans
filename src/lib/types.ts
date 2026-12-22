@@ -121,6 +121,7 @@ export type Activity = {
   meal?: "lunch" | "snack" | "dinner";
   start: number; // minutes from midnight
   duration: number;
+  costOverride?: number | undefined; // Per traveler for this visit only. Zero means free.
   travelMin: number; // travel time from previous stop
   status: "pending" | "done" | "skipped";
   conflict?: string | null;

@@ -41,10 +41,10 @@ export function budgetBreakdown(trip: Trip) {
     // Assign lodging to the night it covers, keeping rounding consistent across days.
     let amount = i < nights ? Math.round((i + 1) * nightly) - Math.round(i * nightly) : 0;
     const stops = dayStops(day);
-    for (const [j, { place }] of stops.entries()) {
+    for (const [j, { place, act }] of stops.entries()) {
       const category =
         place.category === "Food" || place.category === "Shopping" ? place.category : "Attractions";
-      const price = (place.cost ?? 0) * trip.travelers;
+      const price = (act.costOverride ?? place.cost ?? 0) * trip.travelers;
       estimate[category] += price;
       amount += price;
       const previous = stops[j - 1];
@@ -79,8 +79,10 @@ export function cheaperOptions(trip: Trip): Saving[] {
   const used = new Set<string>();
   trip.days.forEach((d, dayIdx) =>
     d.activities.forEach((a) => {
-      const from = getPlace(a.placeId);
-      if (!from || a.status !== "pending" || from.cost < 8) return;
+      const place = getPlace(a.placeId);
+      if (!place || a.status !== "pending") return;
+      const from = { ...place, cost: a.costOverride ?? place.cost };
+      if (from.cost < 8) return;
       const priority = trip.places.find(
         (p) => p.placeId === from.id && (p.priority || p.source === "must"),
       );

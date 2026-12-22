@@ -718,6 +718,57 @@ it("previews the shorter trip and removes only the confirmed day", async () => {
   expect(screen.queryByText("Remove Day 1")).toBeNull();
 });
 
+it("saves a free ticket and restores the estimated price without moving the visit", async () => {
+  seedNYTrip();
+  const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const state = read();
+  state.places.met = {
+    id: "met",
+    name: "The Met",
+    category: "Museum",
+    cityId: "ny-test",
+    description: "Museum",
+    lat: 40.78,
+    lng: -73.96,
+    open: 10,
+    close: 18,
+    duration: 120,
+    cost: 27,
+    tags: [],
+    image: "photo.jpg",
+  };
+  const visitStop = {
+    id: "met-1",
+    placeId: "met",
+    kind: "place",
+    duration: 120,
+    start: 660,
+    travelMin: 0,
+    status: "pending",
+  };
+  state.trips[0].days[0].activities = [visitStop];
+  state.trips[0].travelers = 2;
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  visit("/trip/ny-trip/itinerary");
+  const edit = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Edit activity" }));
+  const budget = () => screen.getByRole("link", { name: /Budget/ });
+  await edit();
+  const price = screen.getByLabelText(/Price per person/);
+  fireEvent.change(price, { target: { value: "-1" } });
+  expect(screen.getByRole("button", { name: "Save price" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Free" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save price" }));
+  expect(read().trips[0].days[0].activities[0]).toEqual({ ...visitStop, costOverride: 0 });
+  expect(budget()).toHaveTextContent("$0 est.");
+  await edit();
+  expect(screen.getByLabelText(/Price per person/)).toHaveValue("0");
+  fireEvent.click(screen.getByRole("button", { name: "Use estimate" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save price" }));
+  expect(budget()).toHaveTextContent("$54 est.");
+  expect(read().trips[0].days[0].activities[0]).toEqual(visitStop);
+});
+
 it("counts selected food and attractions once and hides the manual meal spacing control", async () => {
   seedNYTrip();
   const read = () => JSON.parse(localStorage.getItem("ans2sans:v3")!);

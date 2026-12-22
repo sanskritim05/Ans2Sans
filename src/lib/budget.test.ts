@@ -93,3 +93,16 @@ it("skips unvisited costs and fares for skipped stops, and never routes between 
   });
   expect(perDay).toEqual([16, 19, 0]);
 });
+
+it("charges a custom price only for that visit and accepts free tickets for two", () => {
+  const t = trip();
+  const museum = t.days[0]!.activities[0]!;
+  t.days[2]!.activities.push({ ...museum, id: "repeat" });
+  museum.costOverride = 0;
+  expect(budgetBreakdown(t).perDay).toEqual([80, 56, 54]);
+  expect(total(budgetBreakdown(t).estimate)).toBe(190);
+  museum.costOverride = 3.25;
+  expect(budgetBreakdown(t).perDay).toEqual([86.5, 56, 54]);
+  delete museum.costOverride;
+  expect(budgetBreakdown(t).perDay).toEqual([134, 56, 54]);
+});

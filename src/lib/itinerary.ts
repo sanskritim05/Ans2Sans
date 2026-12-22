@@ -524,6 +524,7 @@ export function replanDay(
       const from = ctx.lookup(a?.placeId ?? "");
       const to = ctx.lookup(action.placeId);
       if (a && to) {
+        delete a.costOverride;
         a.placeId = to.id;
         a.id = `${to.id}-swap-${acts.length}`;
         a.duration = to.duration;
@@ -544,6 +545,7 @@ export function replanDay(
         if (alt) {
           used.add(alt.id);
           notes.push(`Rain plan: ${p.name} → ${alt.name} (indoors).`);
+          delete a.costOverride;
           a.placeId = alt.id;
           a.id = `${alt.id}-rain-${acts.length}`;
           a.duration = alt.duration;

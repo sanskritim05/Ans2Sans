@@ -80,6 +80,7 @@ function Budget() {
                           ...a,
                           id: `${sv.to.id}-save`,
                           placeId: sv.to.id,
+                          costOverride: undefined,
                           duration: sv.to.duration,
                         }
                       : a,
@@ -224,14 +225,20 @@ function Budget() {
                 ],
                 [
                   "Food",
-                  "Listed restaurant and café prices per traveler. Breaks without a venue cost nothing.",
+                  "Listed restaurant and café prices or your edits, per traveler. Breaks without a venue cost nothing.",
                 ],
                 [
                   "Transportation",
                   "Estimated fares between scheduled stops only. Walking is free.",
                 ],
-                ["Attractions", "Listed admission prices per traveler."],
-                ["Shopping", "Only listed stop prices count. Purchases are up to you."],
+                [
+                  "Attractions",
+                  "Listed admission prices per traveler, unless you set a custom price.",
+                ],
+                [
+                  "Shopping",
+                  "Each shopping stop uses your price or the listed estimate per traveler.",
+                ],
               ] as const
             ).map(([category, explanation]) => (
               <div key={category}>

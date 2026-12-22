@@ -59,6 +59,13 @@ function Review() {
     trip.days[0]?.date === trip.startDate &&
     trip.days.at(-1)?.date === trip.endDate;
   const scheduled = new Set(trip.days.flatMap((day) => day.activities.map((a) => a.placeId)));
+  const prices = new Map(
+    trip.days.flatMap((d) =>
+      d.activities.flatMap((a) =>
+        a.placeId && a.costOverride != null ? [[a.placeId, a.costOverride] as const] : [],
+      ),
+    ),
+  );
   const rows = trip.places
     .map((tp) => ({ tp, place: getPlace(tp.placeId) }))
     .filter((r): r is { tp: TripPlace; place: Place } => !!r.place);
@@ -78,7 +85,8 @@ function Review() {
     trip.transport,
   );
   const totalTime = rows.reduce((s, r) => s + r.place.duration, 0);
-  const totalCost = rows.reduce((s, r) => s + r.place.cost, 0) * trip.travelers;
+  const totalCost =
+    rows.reduce((s, r) => s + (prices.get(r.place.id) ?? r.place.cost), 0) * trip.travelers;
 
   const move = (placeId: string, dir: -1 | 1) =>
     updateTrip(id, (t) => {
@@ -175,7 +183,7 @@ function Review() {
       {items.map(({ tp, place }) => (
         <PlaceRow
           key={place.id}
-          place={place}
+          place={prices.has(place.id) ? { ...place, cost: prices.get(place.id)! } : place}
           badge={
             tp.source === "must" || tp.source === "bucket" ? (
               <Tag tone="sea" className="py-0.5">

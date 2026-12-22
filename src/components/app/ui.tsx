@@ -415,7 +415,7 @@ export function money(n: number, currency = "USD") {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
-      maximumFractionDigits: 0,
+      maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
     }).format(n);
   } catch {
     return `$${Math.round(n)}`;

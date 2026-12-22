@@ -277,7 +277,7 @@ function Assistant() {
   const costOf = (d: Day) =>
     d.activities
       .filter((a) => a.status === "pending")
-      .reduce((s, a) => s + (getPlace(a.placeId)?.cost ?? 0), 0) * trip.travelers;
+      .reduce((s, a) => s + (a.costOverride ?? getPlace(a.placeId)?.cost ?? 0), 0) * trip.travelers;
   const travelOf = (d: Day) =>
     d.activities.filter((a) => a.status === "pending").reduce((s, a) => s + a.travelMin, 0);
 

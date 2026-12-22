@@ -74,6 +74,7 @@ function Itinerary() {
   const [selectedDay, setDayIdx] = useState(initialDay ?? 0);
   const navigate = Route.useNavigate();
   const [removingDate, setRemovingDate] = useState<string | null>(null);
+  const [price, setPrice] = useState("");
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<Activity | null>(null);
   const [adding, setAdding] = useState(false);
@@ -272,6 +273,13 @@ function Itinerary() {
     toast.success("Added an empty day. Choose a place below to add it.");
   };
   const savedNote = editing?.placeId ? (trip.placeNotes?.[editing.placeId] ?? "") : "";
+  const customPrice = price.trim() === "" ? undefined : Number(price);
+  const validPrice =
+    customPrice === undefined ||
+    (/^(?:[0-9]+(?:[.][0-9]{0,2})?|[.][0-9]{1,2})$/.test(price.trim()) &&
+      Number.isSafeInteger(Math.round(customPrice * 100)));
+  const priceChanged = customPrice !== editing?.costOverride;
+  const noteChanged = note.trim() !== savedNote;
   const saveNote = () => {
     const key = editing?.placeId;
     if (!key || note.trim() === savedNote) return;
@@ -492,6 +500,7 @@ function Itinerary() {
               </div>
               {day.activities.length ? (
                 <Timeline
+                  currency={trip.currency}
                   activities={day.activities}
                   startMin={startHour * 60}
                   mode={trip.transport}
@@ -529,6 +538,7 @@ function Itinerary() {
                     : {})}
                   onEdit={(activity) => {
                     setNote(activity.placeId ? (trip.placeNotes?.[activity.placeId] ?? "") : "");
+                    setPrice(activity.costOverride?.toString() ?? "");
                     setEditing(activity);
                   }}
                   onRemove={remove}
@@ -686,7 +696,51 @@ function Itinerary() {
           <div className="space-y-4">
             {editing.placeId && (
               <div className="space-y-2 rounded-2xl bg-secondary p-3">
-                <label className="block text-sm font-bold" htmlFor="place-note">
+                <label className="block text-sm font-bold" htmlFor="visit-price">
+                  Price per person ({trip.currency})
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="visit-price"
+                    inputMode="decimal"
+                    className={cn(inputCls, "min-w-32 flex-1")}
+                    placeholder={
+                      money(getPlace(editing.placeId)?.cost ?? 0, trip.currency) + " estimate"
+                    }
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    aria-invalid={!validPrice}
+                    aria-describedby="price-hint"
+                  />
+                  <button
+                    type="button"
+                    className={pillButton({ size: "sm", variant: "outline" })}
+                    onClick={() => setPrice("0")}
+                  >
+                    Free
+                  </button>
+                  {price && (
+                    <button
+                      type="button"
+                      className={pillButton({ size: "sm", variant: "outline" })}
+                      onClick={() => setPrice("")}
+                    >
+                      Use estimate
+                    </button>
+                  )}
+                </div>
+                <p
+                  id="price-hint"
+                  className={cn(
+                    "text-xs",
+                    validPrice ? "text-muted-foreground" : "text-destructive",
+                  )}
+                >
+                  {validPrice
+                    ? "Applies to everyone for this visit only. Leave blank to use the estimate."
+                    : "Enter 0 or a positive price with up to two decimal places."}
+                </p>
+                <label className="block pt-2 text-sm font-bold" htmlFor="place-note">
                   Note for this place
                 </label>
                 <textarea
@@ -705,14 +759,40 @@ function Itinerary() {
                   <button
                     type="button"
                     className={pillButton({ size: "sm" })}
-                    disabled={note.trim() === savedNote}
+                    disabled={!validPrice || (!priceChanged && !noteChanged)}
                     onClick={() => {
                       saveNote();
+                      if (priceChanged)
+                        updateTrip(id, (t) => ({
+                          ...t,
+                          days: t.days.map((d, i) =>
+                            i !== dayIdx
+                              ? d
+                              : {
+                                  ...d,
+                                  activities: d.activities.map((a) =>
+                                    a.id === editing.id ? { ...a, costOverride: customPrice } : a,
+                                  ),
+                                },
+                          ),
+                        }));
                       setEditing(null);
-                      toast.success(note.trim() ? "Note saved" : "Note removed");
+                      toast.success(
+                        priceChanged
+                          ? "Visit updated"
+                          : note.trim()
+                            ? "Note saved"
+                            : "Note removed",
+                      );
                     }}
                   >
-                    {savedNote && !note.trim() ? "Remove note" : "Save note"}
+                    {priceChanged
+                      ? noteChanged
+                        ? "Save changes"
+                        : "Save price"
+                      : savedNote && !note.trim()
+                        ? "Remove note"
+                        : "Save note"}
                   </button>
                 </div>
               </div>
@@ -722,10 +802,13 @@ function Itinerary() {
               {[30, 45, 60, 90, 120, 150, 180, 240].map((m) => (
                 <button
                   key={m}
+                  disabled={!validPrice}
                   onClick={() => {
                     saveNote();
                     setDay((acts) =>
-                      acts.map((a) => (a.id === editing.id ? { ...a, duration: m } : a)),
+                      acts.map((a) =>
+                        a.id === editing.id ? { ...a, duration: m, costOverride: customPrice } : a,
+                      ),
                     );
                     setEditing(null);
                   }}
@@ -749,9 +832,10 @@ function Itinerary() {
                       i !== dayIdx && (
                         <button
                           key={d.date}
+                          disabled={!validPrice}
                           onClick={() => {
                             saveNote();
-                            const act = editing;
+                            const act = { ...editing, costOverride: customPrice };
                             updateTrip(id, (t) => ({
                               ...t,
                               days: t.days.map((dd, di) => {

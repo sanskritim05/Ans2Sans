@@ -145,6 +145,7 @@ export function addedStopIds(
           a.id !== was.id ||
           a.start !== was.start ||
           a.duration !== was.duration ||
+          a.costOverride !== was.costOverride ||
           a.placeId !== was.placeId
         )
           return;
