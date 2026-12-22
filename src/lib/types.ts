@@ -200,7 +200,10 @@ export type BookDesign = {
     | "broadway";
   pieces: BookPiece[];
 };
+// Center of a print as fractions of the page width and height.
+export type PhotoPosition = { x: number; y: number };
 export type Scrapbook = {
+  photoPositions?: Record<string, Record<string, PhotoPosition>>;
   designs?: Record<string, BookDesign>;
   theme: ScrapbookTheme;
   coverPhotoId: string | null;

@@ -715,3 +715,20 @@
     margin-top: 4cqw;
   }
 }
+
+.print-page figure[data-movable] {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.print-page figure[data-movable] img {
+  pointer-events: none;
+}
+.print-page figure[data-movable]:is(:hover, :focus-visible, :active) {
+  outline: 2px dashed var(--primary);
+  outline-offset: 2px;
+}
+.print-page figure[data-movable]:active {
+  cursor: grabbing;
+  z-index: 450 !important;
+}

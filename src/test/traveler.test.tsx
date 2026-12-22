@@ -1732,6 +1732,47 @@ it("previews a future stop photo without checking in or changing the real scrapb
     fireEvent.change(screen.getByLabelText("Caption"), { target: { value: "Best day ever" } });
     fireEvent.click(screen.getByRole("button", { name: "Design" }));
     fireEvent.click(screen.getByRole("button", { name: "Collage" }));
+    const print = screen.getByLabelText("Move photo Best day ever");
+    const page = print.closest(".print-page")!;
+    vi.spyOn(page, "getBoundingClientRect").mockReturnValue({
+      left: 10,
+      top: 20,
+      width: 300,
+      height: 400,
+    } as DOMRect);
+    vi.spyOn(print, "getBoundingClientRect").mockReturnValue({
+      left: 20,
+      top: 30,
+      width: 100,
+      height: 120,
+    } as DOMRect);
+    print.setPointerCapture = vi.fn();
+    const pointer = (type: string, x: number, y: number) =>
+      fireEvent(print, new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+    const positions = () => read().testScrapbook.photoPositions?.["day0-0"];
+    pointer("pointerdown", 50, 50);
+    pointer("pointermove", 110, 80);
+    expect(positions()).toBeUndefined();
+    expect(print.style.translate).toBe("60px 30px");
+    pointer("pointerup", 110, 80);
+    expect(Object.values(positions())).toEqual([{ x: 0.4, y: 0.25 }]);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Undo");
+    expect(positions()).toBeUndefined();
+    click("Redo");
+    expect(Object.values(positions())).toEqual([{ x: 0.4, y: 0.25 }]);
+    fireEvent.keyDown(print, { key: "ArrowDown" });
+    expect(Object.values(positions())).toEqual([{ x: 0.4, y: 0.26 }]);
+    pointer("pointerdown", 110, 84);
+    pointer("pointermove", 900, 900);
+    pointer("pointerup", 900, 900);
+    expect(Object.values(positions())).toEqual([{ x: 248 / 300, y: 338 / 400 }]);
+    click("Previous page");
+    expect(screen.queryByRole("button", { name: "Reset photo positions" })).toBeNull();
+    expect(screen.getByLabelText("Move photo Best day ever").style.translate).toBe("");
+    click("Next page");
+    click("Reset photo positions");
+    expect(positions()).toEqual({});
     fireEvent.click(screen.getByRole("button", { name: "Midnight disco" }));
     expect(screen.getByRole("button", { name: "Template layout" })).toHaveAttribute(
       "aria-pressed",

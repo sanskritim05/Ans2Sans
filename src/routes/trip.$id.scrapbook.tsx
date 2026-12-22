@@ -1,7 +1,8 @@
+import { MovablePhoto, PhotoPlacement } from "@/components/app/MovablePhoto";
 import { MemoryPhoto, PaperArt, TemplatePhotos } from "@/components/app/BookArt";
 import { BookTools, Decorations } from "@/components/app/BookDecor";
 import { template, defaultTemplates } from "@/lib/book-design";
-import type { BookDesign, BookPiece } from "@/lib/types";
+import type { BookDesign, BookPiece, PhotoPosition } from "@/lib/types";
 import { hasPhoto, testPhotos } from "@/lib/checkins";
 import { useEffect, useState, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -278,6 +279,12 @@ function ScrapbookPage() {
     }
   };
 
+  function placePhoto(photoId: string, position: PhotoPosition | null) {
+    const positions = { ...sb.photoPositions?.[page.key] };
+    delete positions[photoId];
+    if (position) positions[photoId] = position;
+    set({ photoPositions: { ...sb.photoPositions, [page.key]: positions } });
+  }
   const renderPage = (pg: PageDef, interactive = false) => {
     const design = designOf(pg);
     return (
@@ -289,109 +296,119 @@ function ScrapbookPage() {
           theme.bg,
         )}
       >
-        <PaperArt frame={design.frame} />
-        <Decorations
-          key={pg.key}
-          editing={interactive && editing}
-          design={design}
-          selected={selected}
-          select={(pieceId) => {
-            select(pieceId);
-            setTool(
-              design.pieces.find((piece) => piece.id === pieceId)?.letter ? "Letters" : "Stickers",
-            );
-          }}
-          change={change}
-        />
-        <span className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm" aria-hidden />
-        {pg.kind === "cover" && (
-          <div className="journal-cover flex h-full flex-col items-center justify-center text-center">
-            {cover && (
-              <MemoryPhoto
+        <PhotoPlacement
+          positions={sb.photoPositions?.[pg.key] ?? {}}
+          move={interactive && editing ? placePhoto : undefined}
+        >
+          <PaperArt frame={design.frame} />
+          <Decorations
+            key={pg.key}
+            editing={interactive && editing}
+            design={design}
+            selected={selected}
+            select={(pieceId) => {
+              select(pieceId);
+              setTool(
+                design.pieces.find((piece) => piece.id === pieceId)?.letter
+                  ? "Letters"
+                  : "Stickers",
+              );
+            }}
+            change={change}
+          />
+          <span
+            className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm"
+            aria-hidden
+          />
+          {pg.kind === "cover" && (
+            <div className="journal-cover flex h-full flex-col items-center justify-center text-center">
+              {cover && (
+                <MemoryPhoto
+                  frame={design.frame}
+                  index={0}
+                  photo={cover}
+                  caption={sb.captions[cover.id] ?? cover.caption}
+                />
+              )}
+              <div className="journal-cover-copy">
+                <p className={cn("font-script text-[4.6cqw]", theme.accent)}>a travel journal</p>
+                <h2 className="text-[6.6cqw] font-semibold leading-tight">{sb.title}</h2>
+                <p className="mt-1 text-[2.8cqw] font-bold">
+                  {city?.name}, {city?.country} · {formatRange(trip.startDate, trip.endDate)}
+                </p>
+                {sb.notes["cover"] && (
+                  <p className="mt-2 font-script text-[4cqw]">{sb.notes["cover"]}</p>
+                )}
+              </div>
+              <span className="absolute bottom-[5%] right-[6%] rotate-6 rounded-md border-2 border-dashed border-sea bg-[#fff8ea] px-2 py-1 font-display text-[2.2cqw] font-bold text-sea">
+                POSTCARD · {city?.country.toUpperCase()}
+              </span>
+            </div>
+          )}
+          {pg.kind === "day" && (
+            <div className="flex h-full flex-col">
+              <h3 className="journal-label text-2xl font-semibold">
+                Day {(pg.day ?? 0) + 1}{" "}
+                <span className={cn("font-script text-xl", theme.accent)}>
+                  {formatShort(trip.days[pg.day ?? 0]?.date ?? trip.startDate)}
+                </span>
+              </h3>
+              <DayPhotos
                 frame={design.frame}
-                index={0}
-                photo={cover}
-                caption={sb.captions[cover.id] ?? cover.caption}
+                photos={pg.photos ?? []}
+                layout={layoutOf(pg)}
+                caption={(p) => sb.captions[p.id] ?? p.caption}
+                by={trip.group ? (p) => p.by : undefined}
               />
-            )}
-            <div className="journal-cover-copy">
-              <p className={cn("font-script text-[4.6cqw]", theme.accent)}>a travel journal</p>
-              <h2 className="text-[6.6cqw] font-semibold leading-tight">{sb.title}</h2>
-              <p className="mt-1 text-[2.8cqw] font-bold">
-                {city?.name}, {city?.country} · {formatRange(trip.startDate, trip.endDate)}
-              </p>
-              {sb.notes["cover"] && (
-                <p className="mt-2 font-script text-[4cqw]">{sb.notes["cover"]}</p>
+              {sb.notes[pg.key] && (
+                <p className="journal-label journal-note mt-2 font-script">{sb.notes[pg.key]}</p>
               )}
             </div>
-            <span className="absolute bottom-[5%] right-[6%] rotate-6 rounded-md border-2 border-dashed border-sea bg-[#fff8ea] px-2 py-1 font-display text-[2.2cqw] font-bold text-sea">
-              POSTCARD · {city?.country.toUpperCase()}
-            </span>
-          </div>
-        )}
-        {pg.kind === "day" && (
-          <div className="flex h-full flex-col">
-            <h3 className="journal-label text-2xl font-semibold">
-              Day {(pg.day ?? 0) + 1}{" "}
-              <span className={cn("font-script text-xl", theme.accent)}>
-                {formatShort(trip.days[pg.day ?? 0]?.date ?? trip.startDate)}
-              </span>
-            </h3>
-            <DayPhotos
-              frame={design.frame}
-              photos={pg.photos ?? []}
-              layout={layoutOf(pg)}
-              caption={(p) => sb.captions[p.id] ?? p.caption}
-              by={trip.group ? (p) => p.by : undefined}
-            />
-            {sb.notes[pg.key] && (
-              <p className="journal-label journal-note mt-2 font-script">{sb.notes[pg.key]}</p>
-            )}
-          </div>
-        )}
-        {pg.kind === "map" && (
-          <div className="flex h-full flex-col">
-            <h3 className="journal-label text-2xl font-semibold">Where we wandered</h3>
-            <MapView className="mt-3 min-h-48 flex-1" stops={visited} interactive={false} />
-            {sb.notes["map"] && (
-              <p className="journal-label journal-note mt-2 font-script">{sb.notes["map"]}</p>
-            )}
-          </div>
-        )}
-        {pg.kind === "closing" && (
-          <div className="flex h-full flex-col items-center justify-center text-center">
-            <div className="journal-cover-copy">
-              <p className={cn("font-script text-3xl", theme.accent)}>until next time…</p>
-              <h3 className="mt-2 text-3xl font-semibold">Trip highlights</h3>
-              <ul className="mt-4 space-y-1 text-sm font-bold">
-                <li className="flex items-center justify-center gap-1.5">
-                  <Camera className="h-4 w-4 text-primary" />
-                  {ordered.length} memories captured
-                </li>
-                <li className="flex items-center justify-center gap-1.5">
-                  <MapPin className="h-4 w-4 text-primary" />
-                  {visited.length} places visited
-                </li>
-                <li className="flex items-center justify-center gap-1.5">
-                  <CalendarDays className="h-4 w-4 text-primary" />
-                  {trip.days.length} days in {city?.name}
-                </li>
-              </ul>
-              <p className="mt-6 max-w-sm font-script text-2xl">
-                {sb.notes["closing"] ?? "What an adventure."}
-              </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-3 text-primary" aria-hidden>
-                {STICKERS.slice(0, 4).map((Icon, i) => (
-                  <Icon
-                    key={i}
-                    className="h-7 w-7"
-                    style={{ transform: `rotate(${[-8, 6, -4, 10][i]}deg)` }}
-                  />
-                ))}
+          )}
+          {pg.kind === "map" && (
+            <div className="flex h-full flex-col">
+              <h3 className="journal-label text-2xl font-semibold">Where we wandered</h3>
+              <MapView className="mt-3 min-h-48 flex-1" stops={visited} interactive={false} />
+              {sb.notes["map"] && (
+                <p className="journal-label journal-note mt-2 font-script">{sb.notes["map"]}</p>
+              )}
+            </div>
+          )}
+          {pg.kind === "closing" && (
+            <div className="flex h-full flex-col items-center justify-center text-center">
+              <div className="journal-cover-copy">
+                <p className={cn("font-script text-3xl", theme.accent)}>until next time…</p>
+                <h3 className="mt-2 text-3xl font-semibold">Trip highlights</h3>
+                <ul className="mt-4 space-y-1 text-sm font-bold">
+                  <li className="flex items-center justify-center gap-1.5">
+                    <Camera className="h-4 w-4 text-primary" />
+                    {ordered.length} memories captured
+                  </li>
+                  <li className="flex items-center justify-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-primary" />
+                    {visited.length} places visited
+                  </li>
+                  <li className="flex items-center justify-center gap-1.5">
+                    <CalendarDays className="h-4 w-4 text-primary" />
+                    {trip.days.length} days in {city?.name}
+                  </li>
+                </ul>
+                <p className="mt-6 max-w-sm font-script text-2xl">
+                  {sb.notes["closing"] ?? "What an adventure."}
+                </p>
+                <div className="mt-6 flex flex-wrap justify-center gap-3 text-primary" aria-hidden>
+                  {STICKERS.slice(0, 4).map((Icon, i) => (
+                    <Icon
+                      key={i}
+                      className="h-7 w-7"
+                      style={{ transform: `rotate(${[-8, 6, -4, 10][i]}deg)` }}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </PhotoPlacement>
       </div>
     );
   };
@@ -515,6 +532,22 @@ function ScrapbookPage() {
               })}
             </div>
             <div className="space-y-4">
+              {(page.kind === "day" || (page.kind === "cover" && cover)) &&
+                (tool === "Design" || tool === "Photos") && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <p>Drag a photo on the page to move it.</p>
+                    {Object.keys(sb.photoPositions?.[page.key] ?? {}).length > 0 && (
+                      <button
+                        className="text-xs font-bold underline"
+                        onClick={() =>
+                          set({ photoPositions: { ...sb.photoPositions, [page.key]: {} } })
+                        }
+                      >
+                        Reset photo positions
+                      </button>
+                    )}
+                  </div>
+                )}
               {tool === "Notes" ? (
                 <>
                   {page.kind === "cover" && (
@@ -584,7 +617,7 @@ function ScrapbookPage() {
                   ) : page.kind === "day" ? (
                     <>
                       <p className="text-sm text-muted-foreground">
-                        Edit captions here. Use the arrows to reorder photos within this day.
+                        Use the arrows to reorder photos within this day.
                       </p>
                       <ul className="space-y-2">
                         {page.photos?.map((p) => (
@@ -606,6 +639,14 @@ function ScrapbookPage() {
                                   )
                                 }
                               />
+                              {sb.photoPositions?.[page.key]?.[p.id] && (
+                                <button
+                                  className="text-xs font-bold underline"
+                                  onClick={() => placePhoto(p.id, null)}
+                                >
+                                  Reset position
+                                </button>
+                              )}
                               <div className="flex items-center gap-1 text-xs font-bold">
                                 <button
                                   aria-label="Move earlier"
@@ -761,7 +802,12 @@ function Polaroid({
   style?: React.CSSProperties;
 }) {
   return (
-    <figure className={cn("polaroid", className)} style={style}>
+    <MovablePhoto
+      photoId={p.id}
+      aria-label={caption || getPlace(p.placeId)?.name || p.id}
+      className={cn("polaroid", className)}
+      style={style}
+    >
       <img
         src={p.src}
         alt={getPlace(p.placeId)?.name ?? ""}
@@ -774,7 +820,7 @@ function Polaroid({
           {by ? ` · photo by ${by}` : ""}
         </span>
       </figcaption>
-    </figure>
+    </MovablePhoto>
   );
 }
 
@@ -857,7 +903,12 @@ function DayPhotos({
           }}
         >
           {photos.map((p) => (
-            <figure key={p.id} className="flex-1 bg-foreground px-1 py-3">
+            <MovablePhoto
+              photoId={p.id}
+              aria-label={caption(p) || getPlace(p.placeId)?.name || p.id}
+              key={p.id}
+              className="flex-1 bg-foreground px-1 py-3"
+            >
               <img
                 src={p.src}
                 alt={getPlace(p.placeId)?.name ?? ""}
@@ -866,7 +917,7 @@ function DayPhotos({
               <figcaption className="mt-1 truncate text-center font-script text-sm text-background">
                 {caption(p) || getPlace(p.placeId)?.name}
               </figcaption>
-            </figure>
+            </MovablePhoto>
           ))}
         </div>
       </div>

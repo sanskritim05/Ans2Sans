@@ -41,7 +41,7 @@ export function removeDay(trip: Trip, date: string, lookup: Lookup): Trip {
   const newIndex = (i: number) =>
     i < index ? i : i === index ? Math.min(i, days.length - 1) : i - 1;
   const photos = trip.photos.map((p) => ({ ...p, day: newIndex(p.day) }));
-  const remapPages = <T extends string>(pages: Record<string, T>, merge?: (a: T, b: T) => T) => {
+  const remapPages = <T>(pages: Record<string, T>, merge?: (a: T, b: T) => T) => {
     const result: Record<string, T> = {};
     for (const [key, value] of Object.entries(pages)) {
       const next = key.replace(/^day(\d+)-/, (_, n: string) => `day${newIndex(Number(n))}-`);
@@ -62,6 +62,7 @@ export function removeDay(trip: Trip, date: string, lookup: Lookup): Trip {
       ? {
           ...book,
           notes: remapPages<string>(book.notes, (a, b) => [a, b].join("\n")),
+          photoPositions: remapPages(book.photoPositions ?? {}, (a, b) => ({ ...a, ...b })),
           layouts: remapPages(book.layouts ?? {}),
         }
       : null,

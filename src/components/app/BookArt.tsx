@@ -1,3 +1,4 @@
+import { MovablePhoto } from "./MovablePhoto";
 import { SheetPiece } from "./SheetPiece";
 import { sheetUrl, type Clipping } from "@/lib/book-clippings";
 import { getPlace } from "@/data/registry";
@@ -81,7 +82,12 @@ export function MemoryPhoto({ photo, caption, by, frame, index }: PhotoProps) {
   const name = getPlace(photo.placeId)?.name;
   const shot = <img className="memory-shot" src={photo.src} alt={name ?? caption} />;
   return (
-    <figure className="memory-print" data-mount={camera ? "camera" : film ? "film" : "instant"}>
+    <MovablePhoto
+      photoId={photo.id}
+      aria-label={caption || name || String(index + 1)}
+      className="memory-print"
+      data-mount={camera ? "camera" : film ? "film" : "instant"}
+    >
       {camera ? (
         <div className="camera-body">
           <img src="/scrapbook/12.png" className="camera-shell" alt="" />
@@ -96,7 +102,7 @@ export function MemoryPhoto({ photo, caption, by, frame, index }: PhotoProps) {
           <small>{[name !== caption && name, by && "by " + by].filter(Boolean).join(" · ")}</small>
         )}
       </figcaption>
-    </figure>
+    </MovablePhoto>
   );
 }
 
