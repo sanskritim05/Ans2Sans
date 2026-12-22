@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { getPlace } from "@/data/registry";
 import "./test-fixtures";
-import { generateItinerary, layoutDay, refreshSavedDay, replanDay, spaceMeals } from "./itinerary";
+import { generateItinerary, layoutDay, refreshSavedDay, replanDay } from "./itinerary";
 import type { Activity, Day, Place } from "./types";
 
 const date = "2027-03-12";
@@ -34,61 +34,74 @@ const oldLunch: Activity = {
   travelMin: 0,
   status: "pending",
 };
-const old: Day = { date, activities: [...sights, oldLunch, lunch, cafe, dinner] };
-it("replaces generic lunch and separates the café and dinner with other stops", () => {
-  const spaced = spaceMeals(old, ctx);
-  expect(spaced.activities.filter((a) => a.meal).map((a) => [a.meal, a.placeId])).toEqual([
-    ["lunch", "Noodles"],
-    ["snack", "Caffe Paradiso"],
-    ["dinner", "Pizza"],
-  ]);
-  expect(spaced.activities.every((a, i) => !a.meal || !spaced.activities[i - 1]?.meal)).toBe(true);
-  expect(spaced.activities.filter((a) => !a.meal).map((a) => a.id)).toEqual(
-    sights.map((s) => s.id),
-  );
-  expect(spaced.activities.find((a) => a.meal === "dinner")!.start).toBe(1110);
-  expect(spaced.activities.every((a) => !a.conflict)).toBe(true);
-  expect(old.activities).toContain(oldLunch);
+function planStops(activities: Activity[], startHour = 8) {
+  return generateItinerary({
+    ...ctx,
+    startHour,
+    startDate: date,
+    endDate: date,
+    pace: "packed",
+    selected: activities.map((a) => ({ placeId: a.id, source: "must", priority: true })),
+  });
+}
+
+it("uses venue hours even outside former meal windows", () => {
+  for (const [place, hour] of [
+    [lunch, 11],
+    [dinner, 17],
+    [cafe, 16.5],
+    [stop("Breakfast", 45, true, 8, 10), 8],
+  ] as const) {
+    const plan = planStops([place], hour);
+    expect(plan.unscheduled).toEqual([]);
+    expect(plan.days[0]!.activities.map((a) => [a.placeId, a.start, a.meal])).toEqual([
+      [place.id, hour * 60, undefined],
+    ]);
+  }
 });
-it("keeps dinner at 6:30 PM or later on relayout and assistant rearrange", () => {
-  const day = spaceMeals(old, ctx);
-  const early = layoutDay(day.activities, ctx.lookup, 360, ctx.mode);
-  expect(early.activities.find((a) => a.meal === "dinner")!.start).toBeGreaterThanOrEqual(1110);
+
+it("ignores legacy labels and the former 90-minute delay when editing a day", () => {
+  const day: Day = {
+    date,
+    activities: [
+      { ...cafe, meal: "snack" },
+      { ...lunch, meal: "lunch" },
+    ],
+  };
+  expect(
+    layoutDay(day.activities, ctx.lookup, 630, ctx.mode).activities.map((a) => a.start),
+  ).toEqual([630, 665]);
   const next = replanDay(
-    day,
+    { date, activities: [{ ...dinner, meal: "dinner" }] },
     { type: "rearrange" },
     { ...ctx, priorityIds: new Set(), nowMin: 480 },
   );
-  expect(next.day.activities.map((a) => a.meal)).toEqual(day.activities.map((a) => a.meal));
+  expect(next.day.activities[0]!.start).toBe(1020);
 });
-it("keeps long days free of automatic meals when no food stops are selected", () => {
-  expect(
-    spaceMeals({ date, activities: sights.slice(0, 1) }, ctx).activities.map((a) => a.id),
-  ).toEqual(["morning"]);
-  expect(spaceMeals({ date, activities: [] }, ctx).activities).toEqual([]);
-  const plan = spaceMeals({ date, activities: sights }, ctx);
-  expect(plan.activities.map((a) => a.id)).toEqual(sights.map((a) => a.id));
+
+it("adds no automatic meals on a long day", () => {
+  expect(planStops(sights).days[0]!.activities.length).toBe(sights.length);
 });
-it("keeps excess restaurant picks available instead of stacking meals", () => {
-  const selected = [...sights, lunch, dinner, stop("Second dinner", 45, true, 18, 22)].map((a) => ({
-    placeId: a.placeId!,
-    source: "must" as const,
-    priority: true,
-  }));
-  const plan = generateItinerary({
-    ...ctx,
-    startDate: date,
-    endDate: date,
-    selected,
-    pace: "packed",
-  });
+
+it("fits multiple restaurants before noon with sights between them", () => {
+  const selected = [
+    stop("A", 25, true),
+    stop("B", 25, true),
+    stop("C", 25, true),
+    stop("D", 20),
+    stop("E", 20),
+  ];
+  const plan = planStops(selected);
+  expect(plan.unscheduled).toEqual([]);
   const acts = plan.days[0]!.activities;
-  expect(acts.filter((a) => a.meal === "lunch")).toHaveLength(1);
-  expect(acts.filter((a) => a.meal === "dinner")).toHaveLength(1);
-  expect(acts.find((a) => a.meal === "dinner")!.start).toBeGreaterThanOrEqual(1110);
-  expect(acts.every((a, i) => !a.meal || !acts[i - 1]?.meal)).toBe(true);
-  expect(plan.unscheduled.some((u) => u.reason.includes("meal"))).toBe(true);
-  expect(acts.filter((a) => a.placeId).length + plan.unscheduled.length).toBe(selected.length);
+  expect(acts.map((a) => ctx.lookup(a.placeId!)?.category)).toEqual([
+    "Food",
+    "Museum",
+    "Food",
+    "Museum",
+    "Food",
+  ]);
+  expect(acts.at(-1)!.start).toBeLessThan(720);
 });
 
 it("does not wait or travel to a skipped stop and preserves the last completed visit", () => {
@@ -193,7 +206,7 @@ it("removes saved lunch and dinner placeholders while keeping manual breaks and 
   expect(updated.activities.map((a) => [a.id, a.start])).toEqual([
     ["morning", 540],
     ["meal-x1", 660],
-    ["Pizza", 1110],
+    ["Pizza", 1020],
   ]);
 });
 
