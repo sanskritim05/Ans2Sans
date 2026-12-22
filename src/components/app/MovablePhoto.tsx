@@ -1,13 +1,17 @@
+import { TransformHandles } from "./TransformHandles";
 import {
   createContext,
   useContext,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentPropsWithoutRef,
 } from "react";
 import type { PhotoPosition } from "@/lib/types";
 
 type Placement = {
+  selected?: string;
+  select?: (id: string) => void;
   positions: Record<string, PhotoPosition>;
   move?: ((id: string, position: Point | null) => void) | undefined;
 };
@@ -19,7 +23,7 @@ export function PhotoPlacement({ children, ...value }: React.PropsWithChildren<P
 type Point = PhotoPosition;
 
 // Measure the original slot without disturbing the template's rotation or grid.
-function measure(el: HTMLElement) {
+function measure(el: HTMLElement, art = false) {
   const page = el.closest(".print-page")!.getBoundingClientRect();
   const previous = el.style.translate;
   el.style.translate = "none";
@@ -33,6 +37,7 @@ function measure(el: HTMLElement) {
     y: box.top + box.height / 2 - page.top,
   };
   const bound = (value: number, extent: number, size: number) => {
+    if (art || size >= extent) return Math.max(0, Math.min(extent, value));
     const margin = Math.min(extent / 2, size / 2 + 2);
     return Math.max(margin, Math.min(extent - margin, value));
   };
@@ -55,11 +60,21 @@ function measure(el: HTMLElement) {
 
 export function MovablePhoto({
   photoId,
+  as: Tag = "figure",
   children,
   ...props
-}: ComponentPropsWithoutRef<"figure"> & { photoId: string }) {
-  const { positions, move } = useContext(PlacementContext);
+}: ComponentPropsWithoutRef<"figure"> & {
+  photoId: string;
+  as?: "figure" | "span" | "div" | "p" | "h3";
+}) {
+  const { positions, move, selected, select } = useContext(PlacementContext);
+  const art = photoId.startsWith("@");
+  const key = "item:" + photoId;
+  const active = !!move && selected === key;
   const position = positions[photoId];
+  const [preview, setPreview] = useState<{ size: number; angle: number } | null>(null);
+  const size = preview?.size ?? position?.scale ?? 1;
+  const angle = preview?.angle ?? position?.angle ?? 0;
   const ref = useRef<HTMLElement>(null);
   const drag = useRef<{
     pointer: number;
@@ -72,7 +87,7 @@ export function MovablePhoto({
     const el = ref.current!;
     const sync = () => {
       if (drag.current) return;
-      if (position) measure(el).place(position);
+      if (position) measure(el, art).place(position);
       else el.style.translate = "";
     };
     sync();
@@ -87,69 +102,108 @@ export function MovablePhoto({
     };
   });
   return (
-    <figure
-      {...props}
-      ref={ref}
-      style={{
-        ...props.style,
-        zIndex: position ? 10 + Object.keys(positions).indexOf(photoId) : props.style?.zIndex,
-      }}
-      tabIndex={move ? 0 : undefined}
-      aria-label={move ? "Move photo " + (props["aria-label"] ?? "") : undefined}
-      data-movable={move ? "" : undefined}
-      onPointerDown={(e) => {
-        if (!move || e.button !== 0 || e.isPrimary === false) return;
-        const el = e.currentTarget;
-        el.setPointerCapture(e.pointerId);
-        const bounds = measure(el);
-        drag.current = {
-          pointer: e.pointerId,
-          start: { x: e.clientX, y: e.clientY },
-          origin: position ? bounds.place(position) : bounds.start,
-          bounds,
-        };
-      }}
-      onPointerMove={(e) => {
-        const d = drag.current;
-        if (!d || d.pointer !== e.pointerId) return;
-        const dx = e.clientX - d.start.x,
-          dy = e.clientY - d.start.y;
-        if (!d.next && Math.hypot(dx, dy) < 3) return;
-        d.next = d.bounds.place({
-          x: d.origin.x + dx / d.bounds.width,
-          y: d.origin.y + dy / d.bounds.height,
-        });
-      }}
-      onPointerUp={(e) => {
-        const d = drag.current;
-        if (!d || d.pointer !== e.pointerId) return;
-        drag.current = null;
-        if (d.next) move?.(photoId, d.next);
-      }}
-      onLostPointerCapture={() => {
-        const d = drag.current;
-        if (!d) return;
-        drag.current = null;
-        if (position) d.bounds.place(position);
-        else ref.current!.style.translate = "";
-      }}
-      onKeyDown={(e) => {
-        if (!move) return;
-        if (e.key === "Home") {
-          e.preventDefault();
-          move(photoId, null);
-          return;
+    <>
+      {" "}
+      <Tag
+        {...props}
+        ref={(el) => {
+          ref.current = el;
+        }}
+        style={{
+          ...props.style,
+          ...(size !== 1 ? { scale: String(size) } : {}),
+          ...(angle ? { rotate: angle + "deg" } : {}),
+          zIndex: position ? 10 + Object.keys(positions).indexOf(photoId) : props.style?.zIndex,
+        }}
+        tabIndex={move ? 0 : undefined}
+        aria-label={
+          move
+            ? (art ? "Move " : "Move photo ") + (props["aria-label"] ?? photoId.slice(1))
+            : undefined
         }
-        const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
-        const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
-        if (!dx && !dy) return;
-        e.preventDefault();
-        const bounds = measure(e.currentTarget);
-        const start = position ? bounds.place(position) : bounds.start;
-        move(photoId, bounds.place({ x: start.x + dx * 0.01, y: start.y + dy * 0.01 }));
-      }}
-    >
-      {children}
-    </figure>
+        data-book-selected={active ? "" : undefined}
+        onClick={() => {
+          if (move) select?.(key);
+        }}
+        data-movable={move ? "" : undefined}
+        onPointerDown={(e) => {
+          if (!move || e.button !== 0 || e.isPrimary === false) return;
+          select?.(key);
+          const el = e.currentTarget;
+          el.setPointerCapture(e.pointerId);
+          const bounds = measure(el, art);
+          drag.current = {
+            pointer: e.pointerId,
+            start: { x: e.clientX, y: e.clientY },
+            origin: position ? bounds.place(position) : bounds.start,
+            bounds,
+          };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || d.pointer !== e.pointerId) return;
+          const dx = e.clientX - d.start.x,
+            dy = e.clientY - d.start.y;
+          if (!d.next && Math.hypot(dx, dy) < 3) return;
+          d.next = d.bounds.place({
+            x: d.origin.x + dx / d.bounds.width,
+            y: d.origin.y + dy / d.bounds.height,
+          });
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          if (!d || d.pointer !== e.pointerId) return;
+          drag.current = null;
+          if (d.next) move?.(photoId, { ...position, ...d.next });
+        }}
+        onLostPointerCapture={() => {
+          const d = drag.current;
+          if (!d) return;
+          drag.current = null;
+          if (position) d.bounds.place(position);
+          else ref.current!.style.translate = "";
+        }}
+        onKeyDown={(e) => {
+          if (!move) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            select?.(key);
+            return;
+          }
+          if (e.key === "Home") {
+            e.preventDefault();
+            move(photoId, null);
+            return;
+          }
+          const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+          const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+          if (!dx && !dy) return;
+          e.preventDefault();
+          const bounds = measure(e.currentTarget, art);
+          const start = position ? bounds.place(position) : bounds.start;
+          move(photoId, {
+            ...position,
+            ...bounds.place({ x: start.x + dx * 0.01, y: start.y + dy * 0.01 }),
+          });
+        }}
+      >
+        {children}
+      </Tag>
+      {active && (
+        <TransformHandles
+          target={ref.current}
+          size={position?.scale ?? 1}
+          angle={position?.angle ?? 0}
+          min={0.2}
+          max={3}
+          step={0.05}
+          preview={setPreview}
+          commit={(value) => {
+            const bounds = measure(ref.current!, art);
+            move(photoId, { ...(position ?? bounds.start), scale: value.size, angle: value.angle });
+          }}
+        />
+      )}
+    </>
   );
 }

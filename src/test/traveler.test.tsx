@@ -1582,7 +1582,12 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
       transform: "translate(-12%,14%) rotate(0deg)",
     });
     click("Select Red gingham corner");
-    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "35" } });
+    const adjust = (label: string, times: number) => {
+      const handle = screen.getByRole("button", { name: label + " selected item" });
+      expect(handle.closest(".print-page")).toBeTruthy();
+      for (let i = 0; i < times; i++) fireEvent.keyDown(handle, { key: "ArrowRight" });
+    };
+    adjust("Resize", 13);
     expect(checked()).toHaveStyle({ width: "35%", bottom: "0px" });
     fireEvent.keyDown(checked(), { key: "ArrowRight" });
     expect(checked().style.bottom).toBe("");
@@ -1603,7 +1608,7 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Pink hibiscus" }), {
       key: "ArrowRight",
     });
-    fireEvent.change(screen.getByLabelText("Rotate"), { target: { value: "35" } });
+    adjust("Rotate", 7);
     click("Design");
     click("Film negatives");
     const cover = () => read().trips[0].scrapbook.designs.cover;
@@ -1646,7 +1651,7 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
       target: { value: "New York" },
     });
     click("Add Yellow taxi");
-    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "31" } });
+    adjust("Resize", 11);
     click("Design");
     fireEvent.change(screen.getByLabelText("Search templates"), { target: { value: "Monet" } });
     click("Monet’s garden");
@@ -1666,6 +1671,10 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
       target: { value: "Our city break" },
     });
     expect(read().trips[0].scrapbook.title).toBe("Our city break");
+    fireEvent.click(screen.getByLabelText("Move title"));
+    adjust("Rotate", 1);
+    expect(read().trips[0].scrapbook.photoPositions.cover["@title"].angle).toBe(5);
+    click("Reset selected item");
     const picker = screen.getByLabelText("Scrapbook page") as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: String(picker.options.length - 1) } });
     expect(picker).toHaveDisplayValue(/Highlights/);
@@ -1750,6 +1759,26 @@ it("previews a future stop photo without checking in or changing the real scrapb
     const pointer = (type: string, x: number, y: number) =>
       fireEvent(print, new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
     const positions = () => read().testScrapbook.photoPositions?.["day0-0"];
+    fireEvent.click(print);
+    const handle = screen.getByRole("button", { name: "Resize selected item" });
+    handle.setPointerCapture = vi.fn();
+    const resize = (type: string, x: number) =>
+      fireEvent(handle, new MouseEvent(type, { bubbles: true, clientX: x, clientY: 90 }));
+    resize("pointerdown", 120);
+    resize("pointermove", 145);
+    expect(positions()).toBeUndefined();
+    resize("pointerup", 145);
+    expect(Object.values(positions())[0]).toMatchObject({ scale: 1.5 });
+    const rotate = screen.getByRole("button", { name: "Rotate selected item" });
+    rotate.setPointerCapture = vi.fn();
+    fireEvent(rotate, new MouseEvent("pointerdown", { bubbles: true, clientX: 120, clientY: 90 }));
+    fireEvent(rotate, new MouseEvent("pointermove", { bubbles: true, clientX: 70, clientY: 140 }));
+    fireEvent(rotate, new MouseEvent("pointerup", { bubbles: true, clientX: 70, clientY: 140 }));
+    expect(Object.values(positions())[0]).toMatchObject({ scale: 1.5, angle: 90 });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(Object.values(positions())[0]).toMatchObject({ scale: 1.5, angle: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
     pointer("pointerdown", 50, 50);
     pointer("pointermove", 110, 80);
     expect(positions()).toBeUndefined();

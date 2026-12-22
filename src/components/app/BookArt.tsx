@@ -20,23 +20,41 @@ const accents: Partial<Record<Frame, Clipping[]>> = {
 const usesCamera = (frame: Frame) => ["blue", "noir", "cocoa", "soda", "honey"].includes(frame);
 export function PaperArt({ frame }: { frame: Frame }) {
   return (
-    <span className="book-paper" aria-hidden="true">
+    <span className="book-paper">
       {backgrounds[frame] && (
         <img alt="" className="sheet-back" src={sheetUrl(backgrounds[frame])} />
       )}
       {accents[frame]?.map((name, i) => (
-        <SheetPiece key={name} name={name} className={`paper-accent accent-${i}`} />
+        <MovablePhoto
+          as="span"
+          key={name}
+          photoId={"@" + frame + "-" + name}
+          aria-label={name}
+          className={`paper-accent accent-${i}`}
+        >
+          <SheetPiece name={name} className="block w-full aspect-square" />
+        </MovablePhoto>
       ))}
-      {frame === "soda" && <img src="/scrapbook/13.png" className="soda-record" alt="" />}
+      {frame === "soda" && (
+        <MovablePhoto as="span" photoId="@soda record" className="soda-record">
+          <img src="/scrapbook/13.png" alt="" />
+        </MovablePhoto>
+      )}
       {(frame === "vinyl" || frame === "merlot") && (
-        <img className="book-vinyl" alt="" src="/scrapbook/13.png" />
+        <MovablePhoto as="span" photoId="@record" className="book-vinyl">
+          <img className="w-full" alt="" src="/scrapbook/13.png" />
+        </MovablePhoto>
       )}
       {frame === "checkers" && (
-        <span className="book-ace">
+        <MovablePhoto as="span" photoId="@playing card" className="book-ace">
           A<br />♥
-        </span>
+        </MovablePhoto>
       )}
-      {frame === "noir" && <span className="book-stars">✦ ✧ ✦</span>}
+      {frame === "noir" && (
+        <MovablePhoto as="span" photoId="@stars" className="book-stars">
+          ✦ ✧ ✦
+        </MovablePhoto>
+      )}
     </span>
   );
 }

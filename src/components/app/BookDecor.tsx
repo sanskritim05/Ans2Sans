@@ -1,3 +1,4 @@
+import { TransformHandles } from "./TransformHandles";
 import { SheetPiece } from "./SheetPiece";
 import { clippingGroups, sheetPieces } from "@/lib/book-clippings";
 import { TemplatePreview } from "./BookArt";
@@ -38,6 +39,7 @@ export function Decorations({
   const drag = useRef<{ x: number; y: number; piece: BookPiece; w: number; h: number } | null>(
     null,
   );
+  const [target, setTarget] = useState<HTMLButtonElement | null>(null);
   const [moving, move] = useState<BookPiece | null>(null);
   function replace(piece: BookPiece) {
     change({ ...design, pieces: design.pieces.map((p) => (p.id === piece.id ? piece : p)) });
@@ -85,6 +87,7 @@ export function Decorations({
         return (
           <button
             key={p.id}
+            ref={p.id === selected ? setTarget : undefined}
             aria-label={`Select ${pieceName(p)}`}
             aria-pressed={p.id === selected}
             className="pointer-events-auto absolute @container touch-none cursor-grab rounded-sm aria-pressed:outline-2 aria-pressed:outline-dashed aria-pressed:outline-primary active:cursor-grabbing"
@@ -132,6 +135,18 @@ export function Decorations({
             }}
           >
             {content}
+            {selected === p.id && (
+              <TransformHandles
+                target={target}
+                size={item.size}
+                angle={item.angle}
+                min={4}
+                max={110}
+                step={1}
+                preview={(v) => move(v ? { ...item, ...v } : null)}
+                commit={(v) => replace({ ...item, ...v })}
+              />
+            )}
           </button>
         );
       })}
@@ -266,7 +281,7 @@ export function BookTools({
     <section className="space-y-3">
       <p className="text-sm text-muted-foreground">
         {current
-          ? "Drag on the page or use arrow keys to move your selection."
+          ? "Drag to move. Use the corner handles to resize or rotate."
           : tool === "Letters"
             ? "Tap letters or numbers to spell a word, then drag each one into place."
             : "Tap a sticker to add it. Select it on the page to move or resize it."}
@@ -290,28 +305,6 @@ export function BookTools({
               Deselect
             </button>
           </div>
-          <label>
-            Size{" "}
-            <input
-              className="block w-28 accent-primary"
-              type="range"
-              min={6}
-              max={70}
-              value={current.size}
-              onChange={(e) => update({ size: +e.target.value })}
-            />
-          </label>
-          <label>
-            Rotate{" "}
-            <input
-              className="block w-28 accent-primary"
-              type="range"
-              min={-180}
-              max={180}
-              value={current.angle}
-              onChange={(e) => update({ angle: +e.target.value })}
-            />
-          </label>
           {paperCorner(current) && (
             <button
               className={pillButton({ size: "sm", variant: "outline" })}

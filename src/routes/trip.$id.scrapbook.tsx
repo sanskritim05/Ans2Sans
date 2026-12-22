@@ -285,18 +285,30 @@ function ScrapbookPage() {
     if (position) positions[photoId] = position;
     set({ photoPositions: { ...sb.photoPositions, [page.key]: positions } });
   }
+  const artPositions = Object.fromEntries(
+    Object.entries(sb.photoPositions?.[page.key] ?? {}).filter(([id]) => id.startsWith("@")),
+  );
   const renderPage = (pg: PageDef, interactive = false) => {
     const design = designOf(pg);
     return (
       <div
         key={pg.key}
         data-frame={design.frame}
+        onPointerDown={(e) => {
+          if (interactive && editing && !(e.target as Element).closest("button,[data-movable]"))
+            select("");
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") select("");
+        }}
         className={cn(
           "print-page paper relative isolate aspect-[3/4] w-full overflow-hidden rounded-[1.5rem] p-6 shadow-lift mx-auto max-w-[38rem]",
           theme.bg,
         )}
       >
         <PhotoPlacement
+          selected={selected}
+          select={select}
           positions={sb.photoPositions?.[pg.key] ?? {}}
           move={interactive && editing ? placePhoto : undefined}
         >
@@ -316,9 +328,10 @@ function ScrapbookPage() {
             }}
             change={change}
           />
-          <span
+          <MovablePhoto
+            as="span"
+            photoId="@tape"
             className="washi absolute -top-1 left-8 h-5 w-24 -rotate-3 rounded-sm"
-            aria-hidden
           />
           {pg.kind === "cover" && (
             <div className="journal-cover flex h-full flex-col items-center justify-center text-center">
@@ -330,29 +343,43 @@ function ScrapbookPage() {
                   caption={sb.captions[cover.id] ?? cover.caption}
                 />
               )}
-              <div className="journal-cover-copy">
+              <MovablePhoto as="div" photoId="@title" className="journal-cover-copy">
                 <p className={cn("font-script text-[4.6cqw]", theme.accent)}>a travel journal</p>
                 <h2 className="text-[6.6cqw] font-semibold leading-tight">{sb.title}</h2>
                 <p className="mt-1 text-[2.8cqw] font-bold">
                   {city?.name}, {city?.country} · {formatRange(trip.startDate, trip.endDate)}
                 </p>
-                {sb.notes["cover"] && (
-                  <p className="mt-2 font-script text-[4cqw]">{sb.notes["cover"]}</p>
-                )}
-              </div>
-              <span className="absolute bottom-[5%] right-[6%] rotate-6 rounded-md border-2 border-dashed border-sea bg-[#fff8ea] px-2 py-1 font-display text-[2.2cqw] font-bold text-sea">
+              </MovablePhoto>
+              {sb.notes["cover"] && (
+                <MovablePhoto
+                  as="p"
+                  photoId="@note"
+                  className="journal-label journal-note mt-2 font-script text-[4cqw]"
+                >
+                  {sb.notes["cover"]}
+                </MovablePhoto>
+              )}
+              <MovablePhoto
+                as="span"
+                photoId="@postcard"
+                className="absolute bottom-[5%] right-[6%] rotate-6 rounded-md border-2 border-dashed border-sea bg-[#fff8ea] px-2 py-1 font-display text-[2.2cqw] font-bold text-sea"
+              >
                 POSTCARD · {city?.country.toUpperCase()}
-              </span>
+              </MovablePhoto>
             </div>
           )}
           {pg.kind === "day" && (
-            <div className="flex h-full flex-col">
-              <h3 className="journal-label text-2xl font-semibold">
+            <div className="book-content flex h-full flex-col">
+              <MovablePhoto
+                as="h3"
+                photoId="@heading"
+                className="journal-label text-2xl font-semibold"
+              >
                 Day {(pg.day ?? 0) + 1}{" "}
                 <span className={cn("font-script text-xl", theme.accent)}>
                   {formatShort(trip.days[pg.day ?? 0]?.date ?? trip.startDate)}
                 </span>
-              </h3>
+              </MovablePhoto>
               <DayPhotos
                 frame={design.frame}
                 photos={pg.photos ?? []}
@@ -361,22 +388,46 @@ function ScrapbookPage() {
                 by={trip.group ? (p) => p.by : undefined}
               />
               {sb.notes[pg.key] && (
-                <p className="journal-label journal-note mt-2 font-script">{sb.notes[pg.key]}</p>
+                <MovablePhoto
+                  as="p"
+                  photoId="@note"
+                  className="journal-label journal-note mt-2 font-script"
+                >
+                  {sb.notes[pg.key]}
+                </MovablePhoto>
               )}
             </div>
           )}
           {pg.kind === "map" && (
-            <div className="flex h-full flex-col">
-              <h3 className="journal-label text-2xl font-semibold">Where we wandered</h3>
-              <MapView className="mt-3 min-h-48 flex-1" stops={visited} interactive={false} />
+            <div className="book-content flex h-full flex-col">
+              <MovablePhoto
+                as="h3"
+                photoId="@heading"
+                className="journal-label text-2xl font-semibold"
+              >
+                Where we wandered
+              </MovablePhoto>
+              <MovablePhoto as="div" photoId="@map" className="mt-3 min-h-48 flex-1">
+                <MapView
+                  className="h-full pointer-events-none"
+                  stops={visited}
+                  interactive={false}
+                />
+              </MovablePhoto>
               {sb.notes["map"] && (
-                <p className="journal-label journal-note mt-2 font-script">{sb.notes["map"]}</p>
+                <MovablePhoto
+                  as="p"
+                  photoId="@note"
+                  className="journal-label journal-note mt-2 font-script"
+                >
+                  {sb.notes["map"]}
+                </MovablePhoto>
               )}
             </div>
           )}
           {pg.kind === "closing" && (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <div className="journal-cover-copy">
+            <div className="book-content flex h-full flex-col items-center justify-center text-center">
+              <MovablePhoto as="div" photoId="@title" className="journal-cover-copy">
                 <p className={cn("font-script text-3xl", theme.accent)}>until next time…</p>
                 <h3 className="mt-2 text-3xl font-semibold">Trip highlights</h3>
                 <ul className="mt-4 space-y-1 text-sm font-bold">
@@ -393,18 +444,19 @@ function ScrapbookPage() {
                     {trip.days.length} days in {city?.name}
                   </li>
                 </ul>
-                <p className="mt-6 max-w-sm font-script text-2xl">
-                  {sb.notes["closing"] ?? "What an adventure."}
-                </p>
-                <div className="mt-6 flex flex-wrap justify-center gap-3 text-primary" aria-hidden>
-                  {STICKERS.slice(0, 4).map((Icon, i) => (
+              </MovablePhoto>
+              <MovablePhoto as="p" photoId="@note" className="mt-6 max-w-sm font-script text-2xl">
+                {sb.notes["closing"] ?? "What an adventure."}
+              </MovablePhoto>
+              <div className="mt-6 flex flex-wrap justify-center gap-3 text-primary">
+                {STICKERS.slice(0, 4).map((Icon, i) => (
+                  <MovablePhoto as="span" photoId={"@icon" + i} key={i}>
                     <Icon
-                      key={i}
                       className="h-7 w-7"
                       style={{ transform: `rotate(${[-8, 6, -4, 10][i]}deg)` }}
                     />
-                  ))}
-                </div>
+                  </MovablePhoto>
+                ))}
               </div>
             </div>
           )}
@@ -532,22 +584,31 @@ function ScrapbookPage() {
               })}
             </div>
             <div className="space-y-4">
-              {(page.kind === "day" || (page.kind === "cover" && cover)) &&
-                (tool === "Design" || tool === "Photos") && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <p>Drag a photo on the page to move it.</p>
-                    {Object.keys(sb.photoPositions?.[page.key] ?? {}).length > 0 && (
-                      <button
-                        className="text-xs font-bold underline"
-                        onClick={() =>
-                          set({ photoPositions: { ...sb.photoPositions, [page.key]: {} } })
-                        }
-                      >
-                        Reset photo positions
-                      </button>
-                    )}
-                  </div>
-                )}
+              {(tool === "Design" || tool === "Photos" || selected.startsWith("item:")) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <p>Select an item to resize or rotate it. Drag to move it.</p>
+                  {selected.startsWith("item:@") && artPositions[selected.slice(5)] && (
+                    <button
+                      className="text-xs font-bold underline"
+                      onClick={() => placePhoto(selected.slice(5), null)}
+                    >
+                      Reset selected item
+                    </button>
+                  )}
+                  {Object.keys(sb.photoPositions?.[page.key] ?? {}).some(
+                    (key) => !key.startsWith("@"),
+                  ) && (
+                    <button
+                      className="text-xs font-bold underline"
+                      onClick={() =>
+                        set({ photoPositions: { ...sb.photoPositions, [page.key]: artPositions } })
+                      }
+                    >
+                      Reset photo positions
+                    </button>
+                  )}
+                </div>
+              )}
               {tool === "Notes" ? (
                 <>
                   {page.kind === "cover" && (
