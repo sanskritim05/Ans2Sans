@@ -1,4 +1,5 @@
-import { addStops, placement } from "@/lib/add-stop";
+import { sameStop } from "@/lib/place-identity";
+import { addStops, bestSlot, slotReason, placement } from "@/lib/add-stop";
 import { hasPhoto } from "@/lib/checkins";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { DayMap } from "@/components/app/DayMap";
@@ -117,8 +118,12 @@ function Itinerary() {
   const estTotal = total(estimateBudget(trip));
   const over = trip.budget > 0 && estTotal > trip.budget;
   const scheduled = new Set(trip.days.flatMap((d) => d.activities.map((a) => a.placeId)));
+  const alreadyPlanned = (place: Place) =>
+    [...scheduled].some(
+      (id) => id && sameStop(id, place.id, (key) => (key === place.id ? place : getPlace(key))),
+    );
   const addable = cityPlaces.filter(
-    (p) => !scheduled.has(p.id) && (!p.eventDate || p.eventDate === day?.date),
+    (p) => !alreadyPlanned(p) && (!p.eventDate || p.eventDate === day?.date),
   );
   const outdoorToday =
     day?.activities.filter(
@@ -151,7 +156,7 @@ function Itinerary() {
     }));
   };
   const addStop = (p: Place, anyDay = false) => {
-    if (scheduled.has(p.id)) {
+    if (alreadyPlanned(p)) {
       toast.info("Already on your itinerary");
       return;
     }
@@ -170,7 +175,7 @@ function Itinerary() {
     setAdding(false);
   };
   const listed = city
-    ? venues.hits.filter((v) => !scheduled.has(v.id)).map((v) => asPlace(v, city.id))
+    ? venues.hits.map((v) => asPlace(v, city.id)).filter((p) => !alreadyPlanned(p))
     : [];
   const options = placeQuery.trim()
     ? [
@@ -556,19 +561,31 @@ function Itinerary() {
                 Not in the plan ({trip.unscheduled.length})
               </p>
               <ul className="mt-2 space-y-1 text-sm">
-                {trip.unscheduled.map((u) => (
-                  <li key={u.placeId}>
-                    <b>{getPlace(u.placeId)?.name}:</b> {u.reason}{" "}
-                    {getPlace(u.placeId) && (
-                      <button
-                        className="font-bold underline"
-                        onClick={() => addStop(getPlace(u.placeId)!, true)}
-                      >
-                        Find a time
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {trip.unscheduled.map((u) => {
+                  const place = getPlace(u.placeId);
+                  const slot = place && bestSlot(trip, place, getPlace, { today });
+                  const manual =
+                    u.reason.startsWith("You removed") || u.reason.startsWith("Removed with");
+                  const reason = manual || !place ? u.reason : slot ? "" : slotReason(place);
+                  return (
+                    <li
+                      key={u.placeId}
+                      className="flex flex-wrap items-center justify-between gap-2 py-1"
+                    >
+                      <span>
+                        <b>{place?.name ?? "Unknown place"}</b> {reason}
+                      </span>
+                      {place && slot && (
+                        <button
+                          className={pillButton({ size: "xs", variant: "outline" })}
+                          onClick={() => addStop(place, true)}
+                        >
+                          Add to Day {slot.index + 1} at {fmtTime(slot.slot.start)}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button onClick={addDay} className={pillButton({ variant: "dark", size: "xs" })}>

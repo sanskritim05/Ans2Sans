@@ -1,3 +1,4 @@
+import { reconcilePlaces } from "./place-identity";
 import { refreshSavedDay } from "./itinerary";
 import {
   createContext,
@@ -102,13 +103,23 @@ function stripSamples(s: AppState): AppState {
       ...rest.settings,
       temperatureUnit: rest.settings.temperatureUnit === "F" ? "F" : "C",
     },
-    trips: trips.map(({ demo: _d, ...t }: Trip & Legacy) => ({
-      ...t,
-      accommodation: savedAccommodation(t.accommodation),
-      days: t.days.map((day) =>
-        refreshSavedDay(day, (id) => rest.places?.[id] ?? getPlace(id), t.transport, t.startHour),
+    trips: trips.map(({ demo: _d, ...t }: Trip & Legacy) =>
+      reconcilePlaces(
+        {
+          ...t,
+          accommodation: savedAccommodation(t.accommodation),
+          days: t.days.map((day) =>
+            refreshSavedDay(
+              day,
+              (id) => rest.places?.[id] ?? getPlace(id),
+              t.transport,
+              t.startHour,
+            ),
+          ),
+        },
+        (id) => rest.places?.[id] ?? getPlace(id),
       ),
-    })),
+    ),
     bucket: rest.bucket
       .filter((b) => !(b as Legacy).demo)
       .map(({ demo: _d, ...b }: BucketItem & Legacy) => b),
@@ -299,7 +310,12 @@ export function useApp() {
     setState((s) => ({
       ...s,
       trips: s.trips.map((t) =>
-        t.id === id ? { ...fn(t), updatedAt: new Date().toISOString() } : t,
+        t.id === id
+          ? {
+              ...reconcilePlaces(fn(t), (id) => s.places[id] ?? getPlace(id)),
+              updatedAt: new Date().toISOString(),
+            }
+          : t,
       ),
     }));
 

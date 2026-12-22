@@ -185,11 +185,13 @@ export function Timeline({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {a.meal && (
-                          <Tag tone="butter">
-                            {a.meal === "lunch" ? "Lunch" : mealLabels[a.meal]}
-                          </Tag>
-                        )}
+                        {a.meal &&
+                          (a.meal !== "lunch" ||
+                            (a.start >= mealStart.lunch && a.start <= 14 * 60)) && (
+                            <Tag tone="butter">
+                              {a.meal === "lunch" ? "Lunch" : mealLabels[a.meal]}
+                            </Tag>
+                          )}
                         {priorityIds.has(place.id) ? (
                           <Tag tone="sea" className="py-0.5 text-[10px]">
                             Must-Visit

@@ -1,3 +1,4 @@
+import { reconcilePlaces } from "./place-identity";
 /**
  * Shared group trips. The server keeps one document per invite code; every member
  * pushes their edits and pulls everyone else's. Plan fields are last-writer-wins,
@@ -247,21 +248,20 @@ export function applyShared(local: Trip | undefined, shared: SharedTrip, version
       unavailableMonths: [],
       updatedAt: new Date().toISOString(),
     } as Trip);
-  return {
-    ...base,
-    ...plan,
-    days: plan.days.map((day) =>
-      refreshSavedDay(
-        day,
-        (id) => shared.placeData.find((p) => p.id === id),
-        plan.transport,
-        plan.startHour,
+  const places = new Map(shared.placeData.map((p) => [p.id, p]));
+  return reconcilePlaces(
+    {
+      ...base,
+      ...plan,
+      days: plan.days.map((day) =>
+        refreshSavedDay(day, (id) => places.get(id), plan.transport, plan.startHour),
       ),
-    ),
-    accommodation: savedAccommodation(plan.accommodation),
-    group: plan.group ? { ...plan.group, shared: true, version } : null,
-    updatedAt: new Date().toISOString(),
-  };
+      accommodation: savedAccommodation(plan.accommodation),
+      group: plan.group ? { ...plan.group, shared: true, version } : null,
+      updatedAt: new Date().toISOString(),
+    },
+    (id) => places.get(id),
+  );
 }
 
 /** Which member id represents the signed-in user on this trip. */
