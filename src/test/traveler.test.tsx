@@ -1628,6 +1628,21 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
       "2",
     );
     expect(cover().pieces).toHaveLength(6);
+    const search = screen.getByRole("searchbox", { name: "Search templates" });
+    fireEvent.change(search, { target: { value: "NYC" } });
+    click("Yellow cab");
+    expect(cover().frame).toBe("cab");
+    click("New York");
+    click("Add City cab");
+    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "31" } });
+    fireEvent.change(search, { target: { value: "Monet" } });
+    click("Monet’s garden");
+    expect(cover().frame).toBe("garden");
+    expect(cover().pieces.at(-1)).toMatchObject({ clipping: "City cab", size: 31 });
+    expect(screen.getByLabelText("Select City cab").querySelector("image")).toHaveAttribute(
+      "href",
+      "/scrapbook/sheets/34.jpg",
+    );
   } finally {
     compress.mockRestore();
   }

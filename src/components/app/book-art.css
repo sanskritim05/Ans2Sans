@@ -471,3 +471,220 @@
     font-size: 0.8rem;
   }
 }
+
+/* Collage sheets occupy the page, while individual cutouts stay editable above it. */
+.sheet-back {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.paper-accent {
+  position: absolute;
+  width: 51%;
+  aspect-ratio: 1;
+  left: -5%;
+  bottom: -5%;
+  filter: drop-shadow(0 0.4cqw 0.3cqw #2b1d202b);
+}
+.paper-accent.accent-1 {
+  left: auto;
+  right: -7%;
+  bottom: auto;
+  top: -8%;
+}
+[data-frame="archive"] .book-paper {
+  background:
+    repeating-linear-gradient(0deg, #b6895e44 0 0.5cqw, transparent 0.6cqw 1.9cqw),
+    linear-gradient(120deg, #ddbd8e, #f1dec3);
+}
+[data-frame="archive"] .book-paper::before {
+  inset: 22% -10% -10% 27%;
+  transform: rotate(9deg);
+  background: repeating-linear-gradient(#f5e6ca 0 1cqw, #61523b 1cqw 1.15cqw, #f5e6ca 1.15cqw 4cqw);
+  box-shadow: 0 0 1cqw #61462e66;
+}
+[data-frame="archive"] .accent-0 {
+  width: 45%;
+  transform: rotate(-10deg);
+}
+:is([data-frame="archive"], [data-frame="honey"]) {
+  --mount: #f6e5c6;
+}
+[data-frame="archive"] .memory-print {
+  outline: 0.25cqw solid #9d785a80;
+  outline-offset: -0.9cqw;
+  box-shadow:
+    0 0.5cqw 1cqw #401d1677,
+    1.2cqw 1.1cqw 0 #ba9d73;
+}
+[data-frame="honey"] .book-paper {
+  background: repeating-linear-gradient(0deg, transparent 0 4.8cqw, #574a673d 4.8cqw 5cqw), #fbefd9;
+}
+[data-frame="honey"] .book-paper::before,
+[data-frame="heirloom"] .book-paper {
+  background:
+    linear-gradient(90deg, #891c2e88 50%, transparent 50%) 0 0/8cqw 8cqw,
+    linear-gradient(#891c2e88 50%, transparent 50%) 0 0/8cqw 8cqw,
+    #faf1d9;
+}
+[data-frame="honey"] .book-paper::before {
+  inset: 20% 55% 38% -12%;
+  transform: rotate(-20deg);
+}
+[data-frame="honey"] .accent-0 {
+  left: 36%;
+  bottom: -10%;
+  width: 45%;
+  transform: rotate(5deg);
+}
+[data-frame="honey"] .camera-shell {
+  filter: sepia(0.9) brightness(0.8);
+}
+[data-frame="honey"] .memory-print[data-mount="film"] {
+  background-color: #66341a;
+}
+[data-frame="soda"] .book-paper {
+  background: radial-gradient(ellipse at top right, #b54148, #670616 68%);
+}
+.soda-record {
+  position: absolute;
+  left: -15%;
+  bottom: -14%;
+  width: 62%;
+}
+[data-frame="soda"] .accent-0 {
+  bottom: 27%;
+  left: -8%;
+  width: 37%;
+}
+[data-frame="soda"] .camera-shell {
+  filter: sepia(1) saturate(4) hue-rotate(294deg) brightness(0.7);
+}
+[data-frame="heirloom"] .book-paper::before {
+  inset: 0 auto 0 6%;
+  width: 14%;
+  background:
+    radial-gradient(circle, #967657 9%, transparent 10%) 0 0/3cqw 3cqw,
+    #fff9e7;
+  border-inline: 1cqw dotted #b39c76;
+  box-shadow: 0 0 0 0.8cqw #f9eed2;
+}
+[data-frame="heirloom"] .memory-print {
+  box-shadow:
+    0 0 0 1.4cqw #71122b,
+    0.5cqw 0.7cqw 1.2cqw 1.3cqw #480d2055;
+}
+[data-frame="citrus"] .book-paper {
+  background:
+    radial-gradient(#da558a40 0.36cqw, transparent 0.38cqw) 0 0/3cqw 3cqw,
+    #fff4f1;
+}
+[data-frame="citrus"] .accent-0 {
+  transform: rotate(180deg);
+  left: -12%;
+  bottom: -3%;
+  width: 84%;
+}
+[data-frame="citrus"] .accent-1 {
+  width: 27%;
+  top: 19%;
+  right: 0;
+  transform: rotate(8deg);
+}
+[data-frame="citrus"] {
+  --mount: #f9d3e2;
+  --pen: #762547;
+}
+[data-frame="coast"] .book-paper {
+  background: linear-gradient(132deg, #c1e9e8, #fff8e8 54%, #7ba9cc);
+}
+[data-frame="coast"] .accent-0 {
+  width: 100%;
+  left: -12%;
+  bottom: -6%;
+}
+[data-frame="coast"] .accent-1 {
+  width: 86%;
+  right: -13%;
+  top: -10%;
+  transform: rotate(-6deg);
+}
+[data-frame="cosmos"] .book-paper {
+  background:
+    radial-gradient(#ffdf96 0.16cqw, transparent 0.26cqw) 0 0/5.8cqw 6.7cqw,
+    radial-gradient(ellipse at 10% 10%, #386379, #101e42 60%, #092639);
+}
+[data-frame="cosmos"] .accent-0 {
+  bottom: -9%;
+  left: auto;
+  right: -4%;
+  width: 78%;
+}
+[data-frame="cosmos"] .accent-1 {
+  top: -14%;
+  right: 44%;
+  width: 74%;
+}
+[data-frame="cosmos"] .accent-2 {
+  bottom: -10%;
+  width: 62%;
+}
+[data-frame="cosmos"] .memory-print {
+  outline: 0.32cqw double #d7ae63;
+  outline-offset: 0.6cqw;
+}
+[data-frame="pond"] .book-paper {
+  background:
+    radial-gradient(ellipse at 20% 13%, #f6edd5, transparent 52%),
+    linear-gradient(155deg, #b8d4b9, #99c7ce, #456e5d);
+}
+[data-frame="pond"] .accent-0 {
+  bottom: -33%;
+  left: 0;
+  width: 100%;
+}
+[data-frame="pond"] .accent-1 {
+  top: 0;
+  right: -12%;
+  width: 67%;
+}
+:is([data-frame="pond"], [data-frame="garden"]) {
+  --mount: #fbf6db;
+  --pen: #2a553e;
+}
+[data-frame="garden"] .memory-print {
+  border: 0.7cqw double #92a787;
+}
+:is([data-frame="liberty"], [data-frame="cab"]) .journal-cover > .memory-print {
+  width: 53%;
+  margin-left: 12%;
+  transform: rotate(3deg);
+}
+[data-frame="liberty"] .journal-cover > .memory-print {
+  margin-left: 27%;
+  margin-top: 12%;
+}
+:is([data-frame="cab"], [data-frame="liberty"]) .memory-spread[data-count="1"] .memory-print {
+  width: 56%;
+  margin-left: 18%;
+}
+[data-frame="liberty"] .memory-spread[data-count="1"] .memory-print {
+  margin-left: 30%;
+}
+[data-frame="cab"] {
+  --mount: #ffe4a1;
+}
+[data-frame="broadway"] .book-paper {
+  background:
+    repeating-linear-gradient(90deg, #0001 0 0.1cqw, transparent 0.1cqw 6cqw),
+    repeating-linear-gradient(0deg, #0001 0 0.1cqw, transparent 0.1cqw 6cqw), #fff3db;
+}
+[data-frame="broadway"] .accent-0 {
+  width: 79%;
+  left: -8%;
+  bottom: -9%;
+}
+[data-frame="broadway"] .accent-1 {
+  width: 43%;
+  transform: rotate(15deg);
+}

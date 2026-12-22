@@ -1,11 +1,32 @@
+import { SheetPiece } from "./SheetPiece";
+import { sheetUrl, type Clipping } from "@/lib/book-clippings";
 import { getPlace } from "@/data/registry";
 import type { BookDesign, Photo } from "@/lib/types";
 import "./book-art.css";
 
 type Frame = BookDesign["frame"];
+const backgrounds: Partial<Record<Frame, number>> = { garden: 33, cab: 34, liberty: 35 };
+const accents: Partial<Record<Frame, Clipping[]>> = {
+  archive: ["Garden path"],
+  honey: ["Memories heading"],
+  soda: ["Red star"],
+  citrus: ["Pink butterfly paper", "Love note"],
+  coast: ["Koi pond", "Painted sea"],
+  cosmos: ["Moonlit clouds", "Galaxy", "Golden river"],
+  pond: ["Painted bridge", "Lily pads"],
+  broadway: ["Manhattan", "Metro card"],
+};
+const usesCamera = (frame: Frame) => ["blue", "noir", "cocoa", "soda", "honey"].includes(frame);
 export function PaperArt({ frame }: { frame: Frame }) {
   return (
     <span className="book-paper" aria-hidden="true">
+      {backgrounds[frame] && (
+        <img alt="" className="sheet-back" src={sheetUrl(backgrounds[frame])} />
+      )}
+      {accents[frame]?.map((name, i) => (
+        <SheetPiece key={name} name={name} className={`paper-accent accent-${i}`} />
+      ))}
+      {frame === "soda" && <img src="/scrapbook/13.png" className="soda-record" alt="" />}
       {(frame === "vinyl" || frame === "merlot") && (
         <img className="book-vinyl" alt="" src="/scrapbook/13.png" />
       )}
@@ -24,7 +45,7 @@ export function TemplatePreview({ design }: { design: BookDesign }) {
     <span className="book-preview" data-frame={design.frame} aria-hidden="true">
       <PaperArt frame={design.frame} />
       <span className="mini-photo" />
-      {["blue", "cocoa", "noir"].includes(design.frame) ? (
+      {usesCamera(design.frame) ? (
         <img
           alt=""
           src="/scrapbook/12.png"
@@ -33,8 +54,15 @@ export function TemplatePreview({ design }: { design: BookDesign }) {
       ) : (
         <span className="mini-photo" />
       )}
-      {design.pieces[1] && (
-        <img className="absolute right-1 top-1 w-[32%]" alt="" src={design.pieces[1].src} />
+      {design.pieces[1]?.clipping ? (
+        <SheetPiece
+          name={design.pieces[1].clipping}
+          className="absolute right-1 top-1 w-[35%] aspect-square rotate-6 drop-shadow-sm"
+        />
+      ) : (
+        design.pieces[1] && (
+          <img className="absolute right-1 top-1 w-[32%]" alt="" src={design.pieces[1].src} />
+        )
       )}
     </span>
   );
@@ -48,10 +76,8 @@ type PhotoProps = {
   index: number;
 };
 export function MemoryPhoto({ photo, caption, by, frame, index }: PhotoProps) {
-  const camera = (frame === "blue" || frame === "noir" || frame === "cocoa") && index === 0;
-  const film =
-    frame === "film" ||
-    ((frame === "blue" || frame === "noir" || frame === "cocoa") && index % 2 === 1);
+  const camera = usesCamera(frame) && index === 0;
+  const film = frame === "film" || frame === "broadway" || (usesCamera(frame) && index % 2 === 1);
   const name = getPlace(photo.placeId)?.name;
   const shot = <img className="memory-shot" src={photo.src} alt={name ?? caption} />;
   return (
@@ -88,7 +114,7 @@ export function TemplatePhotos({
   const prints = photos.map((p, i) => (
     <MemoryPhoto key={p.id} frame={frame} index={i} photo={p} caption={caption(p)} by={by?.(p)} />
   ));
-  if (frame === "film" && prints.length > 1) {
+  if ((frame === "film" || frame === "broadway") && prints.length > 1) {
     return (
       <div className="negative-strips">
         <div>{prints.slice(0, 2)}</div>

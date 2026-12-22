@@ -1,3 +1,5 @@
+import { SheetPiece } from "./SheetPiece";
+import { clippingGroups, sheetPieces } from "@/lib/book-clippings";
 import { TemplatePreview } from "./BookArt";
 import { BubbleLetter } from "./BubbleLetter";
 import { useRef, useState } from "react";
@@ -59,7 +61,9 @@ export function Decorations({
             y: page.height ? (100 * (box.top + box.height / 2 - page.top)) / page.height : p.y,
           };
         };
-        const content = p.letter ? (
+        const content = p.clipping ? (
+          <SheetPiece name={p.clipping} />
+        ) : p.letter ? (
           <BubbleLetter letter={p.letter} ink={p.ink} />
         ) : (
           <img
@@ -138,6 +142,10 @@ const categories = {
   Paper: [8, 9, 10, 11, 20, 21, 23, 24, 25, 27],
   Keepsakes: [12, 13, 22, 14, 15, 28, 29, 30, 31],
   "Letters & numbers": [],
+  "New York": sheetPieces(clippingGroups["New York"]),
+  "Garden & sea": sheetPieces(clippingGroups["Garden & sea"]),
+  "Paint & stars": sheetPieces(clippingGroups["Paint & stars"]),
+  Vintage: sheetPieces(clippingGroups.Vintage),
 };
 export function BookTools({
   design,
@@ -151,6 +159,7 @@ export function BookTools({
   const { uid, state } = useApp();
   const [busy, setBusy] = useState(false);
   const [category, choose] = useState<keyof typeof categories>("Favorites");
+  const [filter, setFilter] = useState("");
   const [ink, setInk] = useState<NonNullable<BookPiece["ink"]>>("chrome");
   const current = design.pieces.find((p) => p.id === selected);
   const update = (patch: Partial<BookPiece>) =>
@@ -285,10 +294,26 @@ export function BookTools({
       )}
       <div>
         <h4 className="mb-2 text-sm font-bold">Templates · keeps your added pieces</h4>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-4">
+        <input
+          type="search"
+          className="mb-2 w-full rounded-xl border bg-card px-3 py-2 text-sm"
+          aria-label="Search templates"
+          placeholder="Search templates, e.g. New York or garden"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <div className="grid max-h-80 overflow-y-auto grid-cols-3 gap-2 p-1 sm:grid-cols-5 lg:grid-cols-4">
           {[...templateNames, "Plain" as const].map((name) => {
             const next: BookDesign =
               name === "Plain" ? { frame: "plain", pieces: [] } : template(name, cover);
+            const hints = ["cab", "liberty", "broadway"].includes(next.frame) ? "New York NYC" : "";
+            if (
+              ![name, hints, ...next.pieces.map((p) => p.name)]
+                .join(" ")
+                .toLowerCase()
+                .includes(filter.trim().toLowerCase())
+            )
+              return null;
             return (
               <button
                 key={name}
@@ -347,12 +372,16 @@ export function BookTools({
         {categories[category].map((i) => (
           <button
             key={i}
-            aria-label={`Add ${art[i]}`}
-            title={art[i]}
+            aria-label={`Add ${typeof i === "number" ? art[i] : i}`}
+            title={typeof i === "number" ? art[i] : i}
             className="aspect-square rounded-xl bg-secondary/50 p-2 transition hover:scale-105 hover:bg-secondary"
             onClick={() => add(sticker(i, uid("piece")))}
           >
-            <img src={`/scrapbook/${i}.png`} alt="" className="size-full object-contain" />
+            {typeof i === "number" ? (
+              <img src={`/scrapbook/${i}.png`} alt="" className="size-full object-contain" />
+            ) : (
+              <SheetPiece name={i} />
+            )}
           </button>
         ))}
         {category === "Letters & numbers" &&

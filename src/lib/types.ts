@@ -164,6 +164,7 @@ export type BookPiece = {
   id: string;
   name: string;
   src?: string;
+  clipping?: import("./book-clippings").Clipping;
   letter?: string;
   ink?: "blue" | "wine" | "chrome";
   x: number;
@@ -184,7 +185,19 @@ export type BookDesign = {
     | "noir"
     | "checkers"
     | "cocoa"
-    | "merlot";
+    | "merlot"
+    | "archive"
+    | "honey"
+    | "soda"
+    | "heirloom"
+    | "citrus"
+    | "coast"
+    | "cosmos"
+    | "pond"
+    | "garden"
+    | "cab"
+    | "liberty"
+    | "broadway";
   pieces: BookPiece[];
 };
 export type Scrapbook = {

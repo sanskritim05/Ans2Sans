@@ -1,6 +1,6 @@
 import { MemoryPhoto, PaperArt, TemplatePhotos } from "@/components/app/BookArt";
 import { BookTools, Decorations } from "@/components/app/BookDecor";
-import { template, templateNames } from "@/lib/book-design";
+import { template, defaultTemplates } from "@/lib/book-design";
 import type { BookDesign, BookPiece } from "@/lib/types";
 import { hasPhoto, testPhotos } from "@/lib/checkins";
 import { useEffect, useState } from "react";
@@ -153,7 +153,10 @@ function ScrapbookPage() {
     sb.designs?.[pg.key] ??
     (pg.kind === "map"
       ? { frame: "plain" as const, pieces: [] }
-      : template(templateNames[pages.indexOf(pg) % templateNames.length]!, pg.kind === "cover"));
+      : template(
+          defaultTemplates[pages.indexOf(pg) % defaultTemplates.length]!,
+          pg.kind === "cover",
+        ));
   const editPage = (fn: (d: BookDesign) => BookDesign, applyTemplate = false) =>
     updateBook((t) => {
       const book = t.scrapbook ?? assembleScrapbook(t);

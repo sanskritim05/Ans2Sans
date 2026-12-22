@@ -1,3 +1,4 @@
+import type { Clipping } from "./book-clippings";
 import type { BookDesign, BookPiece } from "./types";
 
 export const art = [
@@ -35,7 +36,7 @@ export const art = [
   "Penguins",
 ];
 
-export const templates = {
+const classic = {
   "Cherry picnic": ["gingham", 24, 4, 0],
   "Blue skies": ["blue", 9, 6, 2],
   Mixtape: ["film", 25, 1, 22],
@@ -47,17 +48,34 @@ export const templates = {
   "Sepia days": ["cocoa", 25, 6, 7],
   "Side B": ["merlot", 21, 4, 19],
 } as const;
+export const defaultTemplates = Object.keys(classic) as (keyof typeof classic)[];
+const additions = {
+  "Memory box": ["archive", "Chess queen", "Memories heading", "Memory ticket"],
+  "Honey film": ["honey", "Little bear", "Memory ticket", "Vintage flower"],
+  "Cherry soda": ["soda", "Retro cassette", "Red star", "Mirror ball"],
+  "Rose gingham": ["heirloom", "Rose sprig", "Vintage flower", 4],
+  "Pink lemonade": ["citrus", "Pink citrus", "Good times", "Pushpin"],
+  "Painted coast": ["coast", "Spiral shell", "Starfish", "Water lily"],
+  "Written in the stars": ["cosmos", "Star whale", "Crescent sky", "Shooting star"],
+  "Lily pond": ["pond", "Lily pads", "Pink lotus", "Water lily"],
+  "Monet’s garden": ["garden", "Water lily", "Vintage flower", "Lily pads"],
+  "Yellow cab": ["cab", "Boarding pass", "Liberty stamp", "Big Apple"],
+  "Liberty lights": ["liberty", "Metro card", "Broadway", "City cab"],
+  "Broadway nights": ["broadway", "New York pizza", "Broadway", "Movie slate"],
+} as const satisfies Record<string, readonly [BookDesign["frame"], ...Array<number | Clipping>]>;
+export const templates = { ...classic, ...additions };
 export type Template = keyof typeof templates;
 export const templateNames = Object.keys(templates) as Template[];
 
 export function sticker(
-  index: number,
+  index: number | Clipping,
   id: string,
   x = 50,
   y = 45,
   size = 20,
   angle = 0,
 ): BookPiece {
+  if (typeof index === "string") return { id, name: index, clipping: index, x, y, size, angle };
   return { id, name: art[index]!, src: `/scrapbook/${index}.png`, x, y, size, angle };
 }
 
@@ -66,6 +84,25 @@ export function template(name: Template, cover: boolean): BookDesign {
   const paper = sticker(corner, "corner", 10, 90, 22);
   if (paperCorner(paper)) paper.fitCorner = true;
   if (!paper.fitCorner) Object.assign(paper, { x: 13, y: 89, size: 19, angle: -12 });
+  if (name in additions) {
+    const heading = frame === "archive" && cover;
+    const wide = frame === "cab" || frame === "honey" || frame === "archive";
+    return {
+      frame,
+      pieces: [
+        { ...paper, x: 14, y: 89, size: 22, angle: -7 },
+        sticker(
+          top,
+          "top",
+          heading ? 50 : cover ? 82 : 86,
+          heading ? 9 : 11,
+          heading ? 60 : wide ? 24 : 19,
+          heading ? 0 : 8,
+        ),
+        sticker(bottom, "bottom", cover ? 17 : 88, cover ? 51 : 90, 18, -9),
+      ],
+    };
+  }
   return {
     frame,
     pieces: [
