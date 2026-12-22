@@ -199,7 +199,7 @@ Traveler interests: ${input.interests.join(", ") || "anything"}. Dietary needs: 
 1) For each place below, return accurate visitor details keyed by the same id (skip any that are not really visitable).
 ${list}
 
-2) In "extra", add up to 6 great places missing from the list: at least 3 restaurants or food spots that suit the dietary needs and budget (put the cuisine in the blurb), plus beloved local hidden gems and activities matching the interests.`,
+2) In "extra", add up to 6 great places missing from the list: at least 3 restaurants or food spots that suit the dietary needs and budget (put the cuisine in the blurb), plus beloved local hidden gems and activities matching the interests. When the traveler likes Trendy, suggest well-established popular cafés, restaurants, shopping areas and experiences. Do not invent current viral trends or claim live social media rankings; the app uses independent recent page-view data to identify rising interest.`,
   );
 }
 

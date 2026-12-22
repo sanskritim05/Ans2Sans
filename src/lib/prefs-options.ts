@@ -38,6 +38,7 @@ import {
   KeyRound,
   Ticket,
   TrainFront,
+  TrendingUp,
   TreePalm,
   Trees,
   User,
@@ -63,6 +64,7 @@ export const INTEREST_CHOICES: Choice<Interest>[] = [
   { value: "Nightlife", label: "Nightlife", desc: "Bars & late nights", icon: Moon },
   { value: "Photography", label: "Photography", desc: "Picture-perfect spots", icon: Camera },
   { value: "Entertainment", label: "Entertainment", desc: "Shows, games, fun", icon: Ticket },
+  { value: "Trendy", label: "Trendy", desc: "Popular & rising spots", icon: TrendingUp },
   { value: "Hidden gems", label: "Hidden gems", desc: "Where locals go", icon: Gem },
   {
     value: "Filming locations",

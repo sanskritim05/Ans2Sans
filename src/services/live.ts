@@ -89,7 +89,7 @@ export async function enrichPlaces(
     const x = byId.get(p.id);
     if (!x) return [];
     const gem = p.tags.includes("Hidden gems");
-    const tags = toTags(x.tags);
+    const tags = toTags(x.tags).filter((tag) => tag !== "Trendy");
     return [
       {
         ...p,
@@ -129,12 +129,13 @@ export async function enrichPlaces(
         duration: Math.max(15, Math.round(e.durationMin)),
         open: clampHour(e.openHour),
         close: clampHour(e.closeHour) || 24,
-        tags: toTags(e.tags),
+        tags: toTags(e.tags).filter((tag) => tag !== "Trendy"),
         indoor: e.indoor,
         ...(e.address ? { address: e.address } : {}),
         ...(e.funFact ? { funFact: e.funFact } : {}),
         ...(e.diet.length ? { diet: e.diet } : {}),
         ...(w?.popularity != null ? { popularity: w.popularity } : {}),
+        ...(w?.trend ? { trend: w.trend } : {}),
         source: "ai",
         ...(w?.title ? { wiki: w.title } : {}),
       };

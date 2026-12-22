@@ -10,6 +10,7 @@ export type Interest =
   | "Beaches"
   | "Nightlife"
   | "Photography"
+  | "Trendy"
   | "Hidden gems"
   | "Filming locations"
   | "Entertainment";
@@ -25,6 +26,7 @@ export const INTERESTS: Interest[] = [
   "Nightlife",
   "Photography",
   "Entertainment",
+  "Trendy",
   "Hidden gems",
   "Filming locations",
 ];
@@ -101,6 +103,8 @@ export type Place = {
   funFact?: string;
   /** Relative popularity (e.g. monthly page views). Low values mark hidden gems. */
   popularity?: number;
+  /** Recent Wikipedia page-view evidence, not social media rankings. */
+  trend?: { through: string; recentViews: number; previousViews: number };
   indoor?: boolean;
   /** Dietary options a restaurant is known to cater for. */
   diet?: string[];

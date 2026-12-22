@@ -450,14 +450,14 @@ export function Toggle({
   );
 }
 
-export function money(n: number, currency = "USD") {
+export function money(n: number, currency = "USD", maximumFractionDigits = 0) {
   try {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
-      maximumFractionDigits: 0,
+      maximumFractionDigits,
     }).format(n);
   } catch {
-    return `$${Math.round(n)}`;
+    return `$${n.toFixed(maximumFractionDigits)}`;
   }
 }

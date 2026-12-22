@@ -25,10 +25,13 @@ function Swipe() {
   const [visible, setVisible] = useState<Rec[]>([]);
   const trip = getTrip(id);
   const bucketIds = useMemo(() => new Set(state.bucket.map((b) => b.refId)), [state.bucket]);
-  const { places, loading } = useCityPlaces(trip?.cityId, trip, { enrich: true });
+  const { places, loading, checkingTrends } = useCityPlaces(trip?.cityId, trip, { enrich: true });
   const ranked = useMemo(
-    () => (trip ? recommend(trip, bucketIds, state.taste, places) : []),
-    [trip, bucketIds, state.taste, places],
+    () =>
+      trip && (!checkingTrends || visible.length)
+        ? recommend(trip, bucketIds, state.taste, places)
+        : [],
+    [trip, bucketIds, state.taste, places, checkingTrends, visible.length],
   );
   // Freeze only the two cards already on screen. Taste updates still reorder the rest.
   const recs = visible.filter((card) => ranked.some((r) => r.place.id === card.place.id));
@@ -90,7 +93,7 @@ function Swipe() {
       <Steps current={8} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
       <div className="relative mt-5">
         <Burst trigger={burst} />
-        {loading && !recs.length ? (
+        {(loading || checkingTrends) && !recs.length ? (
           <div className="mx-auto flex h-[min(66svh,560px)] max-w-sm flex-col items-center justify-center gap-3 rounded-[2rem] bg-card/70 text-center shadow-soft">
             <span className="bob flex h-16 w-16 items-center justify-center rounded-full bg-primary-soft text-primary">
               <Shell className="h-8 w-8" />

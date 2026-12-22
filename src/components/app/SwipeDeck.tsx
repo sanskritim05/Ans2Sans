@@ -185,7 +185,10 @@ export function SwipeDeck({
               NOPE
             </span>
             <div className="absolute inset-x-0 bottom-0 space-y-2 p-5 text-on-photo">
-              <Tag tone="butter">{card.place.category}</Tag>
+              <div className="flex flex-wrap gap-1.5">
+                <Tag tone="butter">{card.place.category}</Tag>
+                {card.trending && <Tag tone="mint">Trendy</Tag>}
+              </div>
               <h2 className="text-3xl font-semibold leading-tight">{card.place.name}</h2>
               <p className="line-clamp-3 text-sm opacity-90">{card.place.description}</p>
               <div className="flex flex-wrap gap-3 text-xs font-bold">

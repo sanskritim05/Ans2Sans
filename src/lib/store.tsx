@@ -1,3 +1,4 @@
+import { DEFAULT_BUDGET_SPLIT, normalizeBudgetSplit } from "./budget-split";
 import { refreshSavedDay } from "./itinerary";
 import {
   createContext,
@@ -105,6 +106,10 @@ function stripSamples(s: AppState): AppState {
     trips: trips.map(({ demo: _d, ...t }: Trip & Legacy) => ({
       ...t,
       accommodation: savedAccommodation(t.accommodation),
+      budgetSplit: normalizeBudgetSplit(
+        t.budgetSplit,
+        savedAccommodation(t.accommodation) === "own",
+      ),
       days: t.days.map((day) =>
         refreshSavedDay(day, (id) => rest.places?.[id] ?? getPlace(id), t.transport, t.startHour),
       ),
@@ -335,7 +340,27 @@ export function useApp() {
     setState((s) => ({
       ...s,
       trips: s.trips.map((t) =>
-        t.id === id ? { ...fn(t), updatedAt: new Date().toISOString() } : t,
+        t.id === id
+          ? (() => {
+              const next = fn(t);
+              const restored =
+                t.accommodation === "own" && next.accommodation !== "own"
+                  ? {
+                      category: "Accommodation" as const,
+                      percent: DEFAULT_BUDGET_SPLIT.Accommodation,
+                    }
+                  : undefined;
+              return {
+                ...next,
+                budgetSplit: normalizeBudgetSplit(
+                  next.budgetSplit,
+                  next.accommodation === "own",
+                  restored,
+                ),
+                updatedAt: new Date().toISOString(),
+              };
+            })()
+          : t,
       ),
     }));
 
@@ -400,10 +425,18 @@ export function useApp() {
     /** Persist places/cities discovered at runtime so they survive reloads and sync to the account. */
     savePlaces: (list: Place[]) => {
       if (!list.length) return;
-      registerPlaces(list);
+      // Photo and AI lookups can finish after a trend refresh. Keep the newest
+      // evidence instead of replacing it with an older snapshot of the place.
+      const enriched = list.map((p) => {
+        const previous = getPlace(p.id);
+        return previous?.trend && (!p.trend || previous.trend.through > p.trend.through)
+          ? { ...p, trend: previous.trend, popularity: previous.popularity ?? p.popularity ?? 0 }
+          : p;
+      });
+      registerPlaces(enriched);
       setState((s) => {
         const places = { ...s.places };
-        for (const p of list) places[p.id] = p;
+        for (const p of enriched) places[p.id] = p;
         return { ...s, places };
       });
     },
@@ -467,7 +500,7 @@ export function newDraftTrip(id: string, cityId = ""): Trip {
     budget: 2000,
     currency: "USD",
     budgetStyle: "moderate",
-    budgetSplit: { Accommodation: 40, Food: 25, Transportation: 15, Attractions: 20 },
+    budgetSplit: { ...DEFAULT_BUDGET_SPLIT },
     accommodation: "hotel",
     unavailableMonths: [],
     travelers: 1,

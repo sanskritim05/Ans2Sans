@@ -184,7 +184,7 @@ it("creates a new trip, resumes it from My Trips, and reaches the optional must-
     expect(travelOption(label)).toHaveAttribute("aria-pressed", "true");
   }
   const defaultMode = () =>
-    screen.getByRole("combobox", { name: "Default for travel times and costs" });
+    screen.getByRole("combobox", { name: "Main transport for itinerary estimates" });
   fireEvent.change(defaultMode(), { target: { value: "drive" } });
   fireEvent.click(travelOption(/Walking/));
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -1785,4 +1785,50 @@ it("opens the trip actions menu without showing delete and duplicate controls on
     "href",
     "/trip/ny-trip/prepare",
   );
+});
+
+it("rebalances category sliders and saves exactly 100% with a free stay", async () => {
+  visit("/create-trip?tripId=test", 3);
+  fireEvent.click(await screen.findByText("Split by category (optional)"));
+  const get = (key: string) =>
+    screen.getByLabelText(`${key} budget percentage`) as HTMLInputElement;
+  const percentages = () =>
+    ["Accommodation", "Food", "Transportation", "Attractions"].map((key) => Number(get(key).value));
+  fireEvent.change(get("Food"), { target: { value: "50" } });
+  expect(percentages()).toEqual([27, 50, 10, 13]);
+  fireEvent.click(screen.getByRole("radio", { name: /Own place/ }));
+  expect(get("Accommodation")).toBeDisabled();
+  expect(percentages()[0]).toBe(0);
+  expect(percentages().reduce((a, b) => a + b, 0)).toBe(100);
+  fireEvent.change(get("Transportation"), { target: { value: "100" } });
+  expect(percentages()).toEqual([0, 0, 100, 0]);
+  fireEvent.click(screen.getByRole("button", { name: "Reset split" }));
+  expect(percentages()).toEqual([0, 42, 25, 33]);
+  fireEvent.click(screen.getByRole("radio", { name: /Hotel/ }));
+  expect(get("Accommodation")).toBeEnabled();
+  expect(percentages()[0]).toBe(40);
+  expect(percentages().reduce((a, b) => a + b, 0)).toBe(100);
+  expect(
+    Object.values(
+      JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].budgetSplit as Record<
+        string,
+        number
+      >,
+    ).reduce((a, b) => a + b, 0),
+  ).toBe(100);
+});
+
+it("offers the Trendy interest in trip planning and persists it", async () => {
+  visit("/create-trip?tripId=test", 5);
+  expect(
+    await screen.findByRole("heading", { name: "What makes a trip for you?" }),
+  ).toBeInTheDocument();
+  const trendy = screen.getByRole("button", { name: /Trendy/ });
+  fireEvent.click(trendy);
+  expect(trendy).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(advance());
+  expect(JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].interests).toContain("Trendy");
+  expect(
+    screen.getByText(/itinerary uses|main transport|will use this option/i),
+  ).toBeInTheDocument();
 });

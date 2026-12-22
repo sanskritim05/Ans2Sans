@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { cityPlaces, getCity, getRegistryVersion, onRegistryChange } from "@/data/registry";
+import {
+  cityPlaces,
+  getCity,
+  getPlace,
+  getRegistryVersion,
+  onRegistryChange,
+} from "@/data/registry";
 import { buildCity, searchCities, type GeoResult } from "@/services/geo";
 import { discoverPlaces, enrichPlaces } from "@/services/live";
-import { fillPhotos, isPlaceholderImage } from "@/services/wiki";
+import { fillPhotos, isPlaceholderImage, resolveTitles } from "@/services/wiki";
 import { getRoute } from "@/services/routing";
 import { getTripWeather, type DayWeather } from "@/services/weather";
 import { addDays, tripLength } from "./dates";
 import { useApp } from "./store";
+import { needsTrendRefresh } from "./trends";
 import type { Mode, Place, Trip } from "./types";
 
 /** Places we've already looked for a photo for this session, so we never search twice. */
@@ -85,6 +92,35 @@ export function useCityPlaces(
     },
   });
   const places = useMemo(() => (cityId ? cityPlaces(cityId) : []), [cityId, app.state.places]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Refresh cached article-view evidence when planning with the Trendy interest.
+  // No social media claims are made when a place has no article or no fresh data.
+  const wantsTrends = !!opts.enrich && prefsFor().interests.includes("Trendy");
+  const trendQuery = useQuery({
+    queryKey: ["city-trends", cityId],
+    enabled:
+      !!city &&
+      wantsTrends &&
+      !q.isFetching &&
+      places.some((p) => p.wiki && needsTrendRefresh(p.trend)),
+    staleTime: 6 * 60 * 60_000,
+    retry: false,
+    queryFn: async () => {
+      const candidates = cityPlaces(city!.id).filter((p) => p.wiki && needsTrendRefresh(p.trend));
+      const data = await resolveTitles(
+        candidates.map((p) => p.wiki!),
+        AbortSignal.timeout(5000),
+      );
+      const updated = candidates.flatMap((p) => {
+        const current = getPlace(p.id);
+        const article = data.get(p.wiki!);
+        return current && article?.trend
+          ? [{ ...current, trend: article.trend, popularity: article.popularity }]
+          : [];
+      });
+      app.savePlaces(updated);
+      return updated.length;
+    },
+  });
   // 3) Finally, find real photos for anything still showing a placeholder.
   const needPhotos = places
     .filter((p) => isPlaceholderImage(p.image) && !photoTried.has(p.id))
@@ -103,7 +139,14 @@ export function useCityPlaces(
       return changed.length;
     },
   });
-  return { places, loading: q.isFetching, enriching: e.isFetching, failed: q.isError, ai: app.ai };
+  return {
+    places,
+    loading: q.isFetching,
+    enriching: e.isFetching,
+    checkingTrends: trendQuery.isFetching,
+    failed: q.isError,
+    ai: app.ai,
+  };
 }
 
 /** Weather for each day of a trip (forecast within 16 days, otherwise last year's conditions). */

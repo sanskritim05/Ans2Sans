@@ -1,8 +1,15 @@
 import { cityPlaces, getPlace } from "@/data/registry";
 import { distanceKm } from "./itinerary";
 import type { Place, Trip } from "./types";
+import { isTrending } from "./trends";
 
-export type Rec = { place: Place; score: number; reasons: string[]; nearestKm: number | null };
+export type Rec = {
+  place: Place;
+  score: number;
+  reasons: string[];
+  nearestKm: number | null;
+  trending?: boolean;
+};
 
 const DIET_WORDS: Record<string, RegExp> = {
   Vegetarian: /vegetarian|veggie|plant/i,
@@ -40,6 +47,7 @@ export function recommend(
     .filter((c) => trip.places.find((p) => p.placeId === c.id)?.source === "swipe")
     .map((c) => c);
 
+  const wantsTrendy = trip.interests.includes("Trendy");
   return candidates
     .filter(
       (p) =>
@@ -49,12 +57,24 @@ export function recommend(
     .map((place) => {
       const reasons: string[] = [];
       let score = 0;
-      const matches = place.tags.filter((t) => trip.interests.includes(t));
+      const matches = place.tags.filter((t) => t !== "Trendy" && trip.interests.includes(t));
+      const trending = wantsTrendy && isTrending(place.trend);
       if (matches.length) {
         score += matches.length * 3;
         reasons.push(`Matches your love of ${matches.join(" & ").toLowerCase()}`);
       }
-      const learned = [...place.tags, place.category].reduce((s, k) => s + (taste[k] ?? 0), 0);
+      if (trending) {
+        score += 6;
+        reasons.unshift("Rising interest based on recent Wikipedia page views");
+      } else if (wantsTrendy && place.popularity && place.popularity >= 5000) {
+        score += 2;
+        reasons.push("Popular sight · based on Wikipedia article views, not a confirmed trend");
+      }
+      const learned = [
+        ...place.tags.filter((t) => t !== "Trendy"),
+        ...(trending ? ["Trendy"] : []),
+        place.category,
+      ].reduce((s, k) => s + (taste[k] ?? 0), 0);
       if (learned > 1.5) {
         const twin = likedNames.find(
           (l) => l.category === place.category || l.tags.some((t) => place.tags.includes(t)),
@@ -100,7 +120,7 @@ export function recommend(
             ? "One of the city's most-loved sights"
             : `A local favorite ${place.category === "Food" ? "spot to eat" : "worth a look"}`,
         );
-      return { place, score, reasons, nearestKm };
+      return { place, score, reasons, nearestKm, trending };
     })
     .sort((a, b) => b.score - a.score || a.place.id.localeCompare(b.place.id));
 }
