@@ -35,7 +35,8 @@ export function Decorations({
   select,
   change,
   editing,
-}: Props & { editing: boolean }) {
+  remove,
+}: Props & { editing: boolean; remove: () => void }) {
   const drag = useRef<{ x: number; y: number; piece: BookPiece; w: number; h: number } | null>(
     null,
   );
@@ -137,6 +138,7 @@ export function Decorations({
             {content}
             {selected === p.id && (
               <TransformHandles
+                remove={remove}
                 target={target}
                 size={item.size}
                 angle={item.angle}

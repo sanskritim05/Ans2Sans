@@ -10,6 +10,8 @@ import {
 import type { PhotoPosition } from "@/lib/types";
 
 type Placement = {
+  hidden?: string[];
+  remove?: () => void;
   selected?: string;
   select?: (id: string) => void;
   positions: Record<string, PhotoPosition>;
@@ -67,9 +69,18 @@ export function MovablePhoto({
   photoId: string;
   as?: "figure" | "span" | "div" | "p" | "h3";
 }) {
-  const { positions, move, selected, select } = useContext(PlacementContext);
+  const {
+    positions,
+    move: moveItem,
+    selected,
+    select,
+    hidden,
+    remove,
+  } = useContext(PlacementContext);
   const art = photoId.startsWith("@");
   const key = "item:" + photoId;
+  const removed = hidden?.includes(photoId);
+  const move = removed ? undefined : moveItem;
   const active = !!move && selected === key;
   const position = positions[photoId];
   const [preview, setPreview] = useState<{ size: number; angle: number } | null>(null);
@@ -111,6 +122,7 @@ export function MovablePhoto({
         }}
         style={{
           ...props.style,
+          ...(removed ? { visibility: "hidden" } : {}),
           ...(size !== 1 ? { scale: String(size) } : {}),
           ...(angle ? { rotate: angle + "deg" } : {}),
           zIndex: position ? 10 + Object.keys(positions).indexOf(photoId) : props.style?.zIndex,
@@ -189,8 +201,9 @@ export function MovablePhoto({
       >
         {children}
       </Tag>
-      {active && (
+      {active && remove && (
         <TransformHandles
+          remove={remove}
           target={ref.current}
           size={position?.scale ?? 1}
           angle={position?.angle ?? 0}

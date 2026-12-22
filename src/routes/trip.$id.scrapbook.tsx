@@ -87,6 +87,43 @@ const tools = { Design: Palette, Photos: Images, Stickers: Sticker, Letters: Typ
 type Tool = keyof typeof tools;
 type Snapshot = { book: Scrapbook; index: number; tool: Tool };
 
+function EditorShortcuts({
+  restore,
+  remove,
+  selected,
+}: {
+  restore: (undo: boolean) => void;
+  remove: () => void;
+  selected: string;
+}) {
+  useEffect(() => {
+    function handle(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        (e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable]"))
+      )
+        return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        restore(!e.shiftKey);
+      } else if (
+        selected &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        (e.key === "Delete" || e.key === "Backspace")
+      ) {
+        e.preventDefault();
+        if (!e.repeat) remove();
+      }
+    }
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, [restore, remove, selected]);
+  return null;
+}
+
 function ScrapbookPage() {
   const { id } = Route.useParams();
   const { getTrip, updateTrip, today } = useApp();
@@ -288,6 +325,28 @@ function ScrapbookPage() {
   const artPositions = Object.fromEntries(
     Object.entries(sb.photoPositions?.[page.key] ?? {}).filter(([id]) => id.startsWith("@")),
   );
+  const hidden = sb.hiddenItems?.[page.key] ?? [];
+  function removeSelected() {
+    if (!selected) return;
+    if (selected.startsWith("item:")) {
+      const id = selected.slice(5);
+      set({ hiddenItems: { ...sb.hiddenItems, [page.key]: [...hidden, id] } });
+    } else {
+      editPage((design) => ({
+        ...design,
+        pieces: design.pieces.filter((piece) => piece.id !== selected),
+      }));
+    }
+    select("");
+  }
+  function showItems(ids: string[], key = page.key) {
+    return {
+      hiddenItems: {
+        ...sb.hiddenItems,
+        [key]: (sb.hiddenItems?.[key] ?? []).filter((id) => !ids.includes(id)),
+      },
+    };
+  }
   const renderPage = (pg: PageDef, interactive = false) => {
     const design = designOf(pg);
     return (
@@ -307,6 +366,8 @@ function ScrapbookPage() {
         )}
       >
         <PhotoPlacement
+          hidden={sb.hiddenItems?.[pg.key] ?? []}
+          remove={removeSelected}
           selected={selected}
           select={select}
           positions={sb.photoPositions?.[pg.key] ?? {}}
@@ -314,6 +375,7 @@ function ScrapbookPage() {
         >
           <PaperArt frame={design.frame} />
           <Decorations
+            remove={removeSelected}
             key={pg.key}
             editing={interactive && editing}
             design={design}
@@ -469,10 +531,12 @@ function ScrapbookPage() {
     <Page wide className={editing ? "max-lg:px-3 max-lg:pt-2" : ""}>
       {editing ? (
         <div className="no-print mb-3 flex items-center gap-2 text-xs font-bold">
+          <EditorShortcuts selected={selected} restore={restore} remove={removeSelected} />
           <span className="mr-auto text-muted-foreground">
             {testing ? "Preview · " : ""}Auto-saves
           </span>
           <button
+            title="Undo (⌘/Ctrl + Z)"
             disabled={!past.length}
             onClick={() => restore(true)}
             className="flex items-center gap-1 py-2 disabled:opacity-40"
@@ -480,6 +544,7 @@ function ScrapbookPage() {
             <Undo2 size={16} /> Undo
           </button>
           <button
+            title="Redo (⌘/Ctrl + Shift + Z)"
             disabled={!future.length}
             onClick={() => restore(false)}
             className="flex items-center gap-1 py-2 disabled:opacity-40"
@@ -584,9 +649,33 @@ function ScrapbookPage() {
               })}
             </div>
             <div className="space-y-4">
+              {hidden.length > 0 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-bold">
+                    Removed from this page ({hidden.length})
+                  </summary>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {hidden.map((id) => (
+                      <button
+                        key={id}
+                        className={pillButton({ variant: "outline", size: "sm" })}
+                        onClick={() => set(showItems([id]))}
+                      >
+                        {byId[id] && (
+                          <img alt="" src={byId[id].src} className="size-6 rounded object-cover" />
+                        )}
+                        Restore{" "}
+                        {id.startsWith("@")
+                          ? id.slice(1)
+                          : sb.captions[id] || byId[id]?.caption || "photo"}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
               {(tool === "Design" || tool === "Photos" || selected.startsWith("item:")) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <p>Select an item to resize or rotate it. Drag to move it.</p>
+                  <p>Select an item to resize, rotate or delete it. Drag to move it.</p>
                   {selected.startsWith("item:@") && artPositions[selected.slice(5)] && (
                     <button
                       className="text-xs font-bold underline"
@@ -617,7 +706,9 @@ function ScrapbookPage() {
                       <input
                         className={inputCls}
                         value={sb.title}
-                        onChange={(e) => set({ title: e.target.value }, "title")}
+                        onChange={(e) =>
+                          set({ title: e.target.value, ...showItems(["@title"]) }, "title")
+                        }
                       />
                     </label>
                   )}{" "}
@@ -628,7 +719,13 @@ function ScrapbookPage() {
                       placeholder="Write something sweet…"
                       value={sb.notes[page.key] ?? ""}
                       onChange={(e) =>
-                        set({ notes: { ...sb.notes, [page.key]: e.target.value } }, "note")
+                        set(
+                          {
+                            notes: { ...sb.notes, [page.key]: e.target.value },
+                            ...showItems(["@note"]),
+                          },
+                          "note",
+                        )
                       }
                     />
                   </label>
@@ -647,8 +744,13 @@ function ScrapbookPage() {
                           <button
                             key={p.id}
                             aria-label={"Use photo " + (i + 1) + " as cover"}
-                            aria-pressed={cover?.id === p.id}
-                            onClick={() => set({ coverPhotoId: p.id })}
+                            aria-pressed={cover?.id === p.id && !hidden.includes(p.id)}
+                            onClick={() =>
+                              set({
+                                coverPhotoId: p.id,
+                                ...showItems([p.id], "cover"),
+                              })
+                            }
                             className="rounded-xl aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2"
                           >
                             <img
@@ -727,13 +829,23 @@ function ScrapbookPage() {
                                 </button>
                                 <button
                                   aria-label="Use as cover"
-                                  aria-pressed={cover === p}
-                                  onClick={() => set({ coverPhotoId: p.id })}
+                                  aria-pressed={
+                                    cover === p && !sb.hiddenItems?.["cover"]?.includes(p.id)
+                                  }
+                                  onClick={() =>
+                                    set({
+                                      coverPhotoId: p.id,
+                                      ...showItems([p.id], "cover"),
+                                    })
+                                  }
                                 >
-                                  {cover === p ? "On cover" : "Set cover"}
+                                  {cover === p && !sb.hiddenItems?.["cover"]?.includes(p.id)
+                                    ? "On cover"
+                                    : "Set cover"}
                                 </button>
                                 <button
                                   aria-label="Remove from scrapbook"
+                                  title="Remove this photo from the entire scrapbook"
                                   onClick={() => set({ removed: [...sb.removed, p.id] })}
                                   className="ml-auto p-2 text-destructive"
                                 >

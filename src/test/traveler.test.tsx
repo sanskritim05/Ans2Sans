@@ -1665,6 +1665,14 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
       "href",
       "/scrapbook/sheets/34.jpg",
     );
+    click("Select Yellow taxi");
+    click("Delete selected item");
+    expect(screen.queryByLabelText("Select Yellow taxi")).toBeNull();
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    expect(cover().pieces.at(-1)).toMatchObject({ clipping: "City cab", size: 31 });
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(screen.queryByLabelText("Select Yellow taxi")).toBeNull();
+    click("Undo");
     click("Notes");
     expect(screen.queryByLabelText("Search templates")).toBeNull();
     fireEvent.change(screen.getByLabelText("Scrapbook title"), {
@@ -1674,6 +1682,13 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     fireEvent.click(screen.getByLabelText("Move title"));
     adjust("Rotate", 1);
     expect(read().trips[0].scrapbook.photoPositions.cover["@title"].angle).toBe(5);
+    fireEvent.keyDown(screen.getByLabelText("Scrapbook title"), { key: "Backspace" });
+    expect(screen.getByLabelText("Move title")).toBeVisible();
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(screen.queryByLabelText("Move title")).toBeNull();
+    fireEvent.click(screen.getByText("Removed from this page (1)"));
+    click("Restore title");
+    fireEvent.click(screen.getByLabelText("Move title"));
     click("Reset selected item");
     const picker = screen.getByLabelText("Scrapbook page") as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: String(picker.options.length - 1) } });
@@ -1796,10 +1811,19 @@ it("previews a future stop photo without checking in or changing the real scrapb
     pointer("pointermove", 900, 900);
     pointer("pointerup", 900, 900);
     expect(Object.values(positions())).toEqual([{ x: 248 / 300, y: 338 / 400 }]);
+    click("Delete selected item");
+    expect(print).not.toBeVisible();
+    expect(read().testPhotos).toHaveLength(1);
+    click("Undo");
+    expect(print).toBeVisible();
+    expect(Object.values(positions())).toEqual([{ x: 248 / 300, y: 338 / 400 }]);
+    click("Redo");
+    expect(print).not.toBeVisible();
     click("Previous page");
     expect(screen.queryByRole("button", { name: "Reset photo positions" })).toBeNull();
     expect(screen.getByLabelText("Move photo Best day ever").style.translate).toBe("");
     click("Next page");
+    click("Undo");
     click("Reset photo positions");
     expect(positions()).toEqual({});
     fireEvent.click(screen.getByRole("button", { name: "Midnight disco" }));

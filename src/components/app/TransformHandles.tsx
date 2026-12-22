@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { MoveDiagonal2, RotateCw } from "lucide-react";
+import { MoveDiagonal2, RotateCw, Trash2 } from "lucide-react";
 
 type Transform = { size: number; angle: number };
 type Props = Transform & {
@@ -9,12 +9,23 @@ type Props = Transform & {
   max: number;
   step: number;
   preview: (value: Transform | null) => void;
+  remove: () => void;
   commit: (value: Transform) => void;
 };
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 
 // Keep touch targets upright and full sized even on tiny, rotated cutouts.
-export function TransformHandles({ target, size, angle, min, max, step, preview, commit }: Props) {
+export function TransformHandles({
+  target,
+  size,
+  angle,
+  min,
+  max,
+  step,
+  preview,
+  commit,
+  remove,
+}: Props) {
   const page = target?.closest(".print-page");
   const overlay = useRef<HTMLDivElement>(null);
 
@@ -44,6 +55,16 @@ export function TransformHandles({ target, size, angle, min, max, step, preview,
         Math.max(18, paper.width - 18),
       );
       const y = clamp(box.bottom - paper.top, 58, Math.max(58, paper.height - 18));
+      // Put delete on the opposite side, with enough clearance at the page edge.
+      const left = x >= center;
+      const trashX = left
+        ? Math.min(x - 40, center - Math.max(28, box.width / 2))
+        : Math.max(x + 40, center + Math.max(28, box.width / 2));
+      const clamped = clamp(trashX, 18, paper.width - 18);
+      controls.style.setProperty(
+        "--delete-x",
+        (Math.abs(clamped - x) < 38 ? (x < 58 ? x + 40 : x - 40) : clamped) + "px",
+      );
       controls.style.setProperty("--handle-x", x + "px");
       controls.style.setProperty("--size-y", y + "px");
       controls.style.setProperty("--turn-y", clamp(box.top - paper.top, 18, y - 40) + "px");
@@ -67,6 +88,23 @@ export function TransformHandles({ target, size, angle, min, max, step, preview,
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
+      <button
+        type="button"
+        aria-label="Delete selected item"
+        title="Delete selected item"
+        style={{
+          left: "var(--delete-x)",
+          top: "var(--turn-y)",
+          background: "#fff8ed",
+          color: "#96253e",
+          cursor: "pointer",
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+        onClick={remove}
+      >
+        <Trash2 size={17} />
+      </button>
       {(["Resize", "Rotate"] as const).map((action) => {
         const resize = action === "Resize";
         const label = action + " selected item";

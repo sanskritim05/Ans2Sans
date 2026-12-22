@@ -62,6 +62,7 @@ export function removeDay(trip: Trip, date: string, lookup: Lookup): Trip {
       ? {
           ...book,
           notes: remapPages<string>(book.notes, (a, b) => [a, b].join("\n")),
+          hiddenItems: remapPages(book.hiddenItems ?? {}, (a, b) => [...new Set([...a, ...b])]),
           photoPositions: remapPages(book.photoPositions ?? {}, (a, b) => ({ ...a, ...b })),
           layouts: remapPages(book.layouts ?? {}),
         }
