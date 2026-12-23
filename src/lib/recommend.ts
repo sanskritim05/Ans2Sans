@@ -1,7 +1,8 @@
 import { cityPlaces, getPlace } from "@/data/registry";
 import { distanceKm } from "./itinerary";
 import type { Place, Trip } from "./types";
-import { isTrending } from "./trends";
+import { isDiscoveryCandidate } from "./discovery";
+import { trendFitsTrip, webTrendScore, placeFitsTripDates } from "./web-trends";
 
 export type Rec = {
   place: Place;
@@ -51,24 +52,22 @@ export function recommend(
   return candidates
     .filter(
       (p) =>
+        (isDiscoveryCandidate(p) || bucketIds.has(p.id)) &&
         !excluded.has(p.id) &&
-        (!p.eventDate || (p.eventDate >= trip.startDate && p.eventDate <= trip.endDate)),
+        placeFitsTripDates(p, trip),
     )
     .map((place) => {
       const reasons: string[] = [];
       let score = 0;
       const matches = place.tags.filter((t) => t !== "Trendy" && trip.interests.includes(t));
-      const trending = wantsTrendy && isTrending(place.trend);
+      const trending = wantsTrendy && trendFitsTrip(place.webTrend, trip);
       if (matches.length) {
         score += matches.length * 3;
         reasons.push(`Matches your love of ${matches.join(" & ").toLowerCase()}`);
       }
       if (trending) {
-        score += 6;
-        reasons.unshift("Rising interest based on recent Wikipedia page views");
-      } else if (wantsTrendy && place.popularity && place.popularity >= 5000) {
-        score += 2;
-        reasons.push("Popular sight · based on Wikipedia article views, not a confirmed trend");
+        score += 8 + webTrendScore(place, trip) / 5;
+        reasons.unshift(place.webTrend!.reason);
       }
       const learned = [
         ...place.tags.filter((t) => t !== "Trendy"),
@@ -106,7 +105,7 @@ export function recommend(
           reasons.push(`${ok.join(" & ")}-friendly`);
         }
       }
-      if (place.cost === 0) {
+      if (place.cost === 0 && (!place.discovery || place.discovery.costBasis === "free")) {
         score += 1;
         reasons.push("Free to visit");
       } else if (place.cost > perPersonDaily * 0.5) score -= 2;
@@ -118,9 +117,14 @@ export function recommend(
         reasons.push(
           place.popularity && place.popularity > 5000
             ? "One of the city's most-loved sights"
-            : `A local favorite ${place.category === "Food" ? "spot to eat" : "worth a look"}`,
+            : `Mapped ${place.category.toLowerCase()} near your destination`,
         );
       return { place, score, reasons, nearestKm, trending };
     })
-    .sort((a, b) => b.score - a.score || a.place.id.localeCompare(b.place.id));
+    .sort(
+      (a, b) =>
+        Number(!!b.trending) - Number(!!a.trending) ||
+        b.score - a.score ||
+        a.place.id.localeCompare(b.place.id),
+    );
 }

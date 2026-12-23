@@ -5,16 +5,16 @@ import { tidy } from "@/lib/text";
  * local gems), and ground every AI suggestion against Wikipedia for real
  * coordinates and photos.
  */
-import { aiDestinationsFn, aiEnrichFn, aiFilmingFn } from "@/server/fns";
+import { aiDestinationsFn, aiEnrichFn, aiFilmingFn, aiTrendsFn } from "@/server/fns";
+import { getPlace } from "@/data/registry";
+import { isWebTrending, type TripWindow } from "@/lib/web-trends";
+import { matchTrendVenue, trendAddressMatches } from "./trend-match";
+import { discoverMappedPlaces } from "./map-discovery";
+import { isDiscoveryCandidate } from "@/lib/discovery";
+import { distanceKm } from "@/lib/itinerary";
+import { asPlace, rankVenues, searchMap, searchNYC, nearNYC, findAddresses } from "./place-search";
 import { INTERESTS, type Category, type City, type Interest, type Place } from "@/lib/types";
-import {
-  discoverCityPlaces,
-  fillPhotos,
-  findPhoto,
-  pickFunFact,
-  placeholderImage,
-  resolveTitles,
-} from "./wiki";
+import { fillPhotos, findPhoto, pickFunFact, placeholderImage, resolveTitles } from "./wiki";
 
 const slug = (s: string) =>
   s
@@ -48,9 +48,8 @@ export const toTags = (tags: string[]): Interest[] => [
 ];
 
 /** Fast: places from open data, shown immediately. */
-export async function discoverPlaces(city: City, existing: Place[]): Promise<Place[]> {
-  const known = new Set(existing.map((p) => p.name.toLowerCase()));
-  return (await discoverCityPlaces(city)).filter((p) => !known.has(p.name.toLowerCase()));
+export async function discoverPlaces(city: City, _existing: Place[]): Promise<Place[]> {
+  return discoverMappedPlaces(city);
 }
 
 /** Enrich the most popular places this many at a time (keeps requests within free-tier AI limits). */
@@ -230,4 +229,136 @@ export async function aiDestinationIdeas(input: Parameters<typeof aiDestinations
       return { ...d, why: tidy(d.why), image };
     }),
   );
+}
+
+/** Independently ground search proposals against existing venues and public map data.
+ * A seasonal event can have its own name while sharing its host's coordinates. */
+export async function discoverTrendyPlaces(city: City, existing: Place[], window: TripWindow) {
+  const result = await aiTrendsFn({
+    data: { city: city.name, country: city.country, region: city.region, ...window },
+  });
+  if (!result) throw new Error("Groq trend search is unavailable");
+  const known = existing.filter(isDiscoveryCandidate);
+  const updated: Place[] = [];
+  const match = async (item: (typeof result.result.places)[number]): Promise<Place | null> => {
+    const webTrend = {
+      checkedAt: result.checkedAt,
+      reason: item.reason,
+      signal: item.signal,
+      newOrSeasonal: item.signal === "seasonal",
+      activeFrom: item.activeFrom,
+      activeThrough: item.activeThrough,
+      sources: item.sources,
+    };
+    if (!isWebTrending(webTrend)) return null;
+    const discovery = {
+      provider: "web" as const,
+      checkedAt: result.checkedAt,
+      sourceUrl: item.sources[0]!.url,
+      costBasis: "estimate" as const,
+    };
+    // Prefer a previously matched exact recommendation or an independently mapped host.
+    const direct = matchTrendVenue(item.name, item.address, known);
+    if (direct && (item.signal === "now" || direct.id.startsWith("web-event-"))) {
+      return { ...direct, discovery: direct.discovery ?? discovery, webTrend };
+    }
+    const category = toCategory(item.category);
+    let host = matchTrendVenue(item.venueName, item.address, known);
+    if (!host) {
+      const signal = AbortSignal.timeout(10000);
+      const hits = await Promise.all([
+        searchMap(item.venueName, signal, city).catch(() => []),
+        nearNYC(city) && category === "Food"
+          ? searchNYC(item.venueName, signal).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      const venue = matchTrendVenue(
+        item.venueName,
+        item.address,
+        rankVenues(item.venueName, hits.flat(), city),
+      );
+      if (venue) host = getPlace(venue.id) ?? asPlace(venue, city.id);
+    }
+    // A sourced street address is also a valid geographic anchor (common for
+    // new cafés and pop-ups that have not yet been added to a venue database).
+    if (!host && /^\d+\s/.test(item.address)) {
+      const signal = AbortSignal.timeout(10000);
+      const addresses = await findAddresses(item.address, signal, city).catch(() => []);
+      const candidates = addresses.filter(
+        (p) => trendAddressMatches(item.address, p.address) && distanceKm(city, p) < 30,
+      );
+      if (candidates.length && candidates.every((p) => distanceKm(p, candidates[0]!) < 0.15)) {
+        const location = candidates[0]!;
+        host = asPlace(
+          { ...location, name: item.name, category, kind: category === "Food" ? "cafe" : category },
+          city.id,
+        );
+      }
+    }
+    if (!host) return null;
+    if (item.signal === "now" && direct)
+      return { ...direct, discovery: direct.discovery ?? discovery, webTrend };
+    if (
+      item.signal === "now" &&
+      slug(host.name) === slug(item.name) &&
+      !host.id.startsWith("address-") &&
+      !host.id.startsWith("nyc-geo-")
+    ) {
+      const previous = matchTrendVenue(item.name, item.address, known);
+      return {
+        ...(previous ?? host),
+        discovery: (previous ?? host).discovery ?? discovery,
+        webTrend,
+      };
+    }
+    const id = `${item.signal === "seasonal" ? "web-event" : "web-venue"}-${city.id}-${slug(item.name)}-${slug(item.address)}`;
+    const tags: Interest[] =
+      category === "Food"
+        ? ["Food"]
+        : category === "Shopping"
+          ? ["Shopping"]
+          : category === "Museum"
+            ? ["Art", "History"]
+            : category === "Landmark"
+              ? ["Photography"]
+              : category === "Nature"
+                ? ["Nature"]
+                : ["Entertainment"];
+    return {
+      ...host,
+      id,
+      cityId: city.id,
+      name: item.name,
+      category,
+      tags,
+      webTrend,
+      description: item.reason,
+      image: placeholderImage(category, item.name),
+      source: "web",
+      discovery,
+      ...(category === "Food" ? { cost: 12, duration: 45 } : { duration: 60 }),
+    };
+  };
+  // Bound map-provider concurrency. Reuse independently mapped places and merge duplicate research hits.
+  for (let i = 0; i < result.result.places.length; i += 5) {
+    const batch = await Promise.all(
+      result.result.places.slice(i, i + 5).map((item) => match(item).catch(() => null)),
+    );
+    for (const place of batch)
+      if (place) {
+        const duplicate = updated.findIndex(
+          (p) =>
+            p.id === place.id || (slug(p.name) === slug(place.name) && distanceKm(p, place) < 0.15),
+        );
+        if (duplicate >= 0) updated[duplicate] = place;
+        else updated.push(place);
+        known.push(place);
+      }
+  }
+  return {
+    places: updated,
+    researched: result.result.places.length,
+    complete: result.result.complete !== false,
+    errors: result.result.errors ?? [],
+  };
 }

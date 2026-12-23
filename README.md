@@ -47,7 +47,8 @@ Without a key, the app runs entirely on free open data, and only those extras ar
 ## Data sources (all free, no keys)
 
 - **Open-Meteo**: geocoding, 16-day forecasts, historical weather
-- **Wikipedia**: places, photos, descriptions, popularity (used to separate famous spots from hidden gems)
+- **OpenStreetMap**: nearby mapped visitor attractions, public spaces, cafés, shops, and museums, with links to each map listing. Wikipedia is used for photos and other existing features, not the default discovery list.
+- **Trendy**: destination- and date-specific Groq browser research across five categories, optionally using independent Tavily web search results first (`TAVILY_API_KEY`). Results need dated recent recommendation evidence or an overlapping event listing, and an independent mapped venue/address match. No city-specific trend seeds, fabricated popularity labels or direct social engagement metrics. Guests and signed-in travelers can use cached public searches. General map discovery works without Groq. Partial or failed searches show status and a retry button. Prices, visit durations, and hours are planning estimates unless a map listing explicitly provides them. Existing saved places remain intact.
 - **OpenStreetMap**: map tiles and walking/driving routing (OSRM). For heavy production traffic, point
   `MapView.tsx` at a tile provider of your choice, per the
   [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
@@ -72,7 +73,7 @@ src/
   routes/          screens (TanStack Start file routes)
   components/app/  app UI (map, timeline, swipe deck, logo, whimsy…)
   lib/             planner logic: itinerary, recommendations, crowds, budget, group merge, store
-  services/        open-data clients: places (Wikipedia), weather, geocoding, routing, AI glue
+  services/        open-data clients: places (OpenStreetMap), weather, geocoding, routing, AI glue
   server/          server functions, auth, Postgres store, AI (Groq, OpenAI-compatible chat completions)
 
 ```

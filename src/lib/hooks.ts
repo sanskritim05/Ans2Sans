@@ -8,13 +8,14 @@ import {
   onRegistryChange,
 } from "@/data/registry";
 import { buildCity, searchCities, type GeoResult } from "@/services/geo";
-import { discoverPlaces, enrichPlaces } from "@/services/live";
-import { fillPhotos, isPlaceholderImage, resolveTitles } from "@/services/wiki";
+import { discoverPlaces, discoverTrendyPlaces } from "@/services/live";
+import { fillPhotos, isPlaceholderImage } from "@/services/wiki";
 import { getRoute } from "@/services/routing";
 import { getTripWeather, type DayWeather } from "@/services/weather";
 import { addDays, tripLength } from "./dates";
 import { useApp } from "./store";
-import { needsTrendRefresh } from "./trends";
+import { TREND_CACHE_MS, trendFitsTrip, type TripWindow } from "./web-trends";
+import { isDiscoveryCandidate } from "./discovery";
 import type { Mode, Place, Trip } from "./types";
 
 /** Places we've already looked for a photo for this session, so we never search twice. */
@@ -35,99 +36,82 @@ export function useDebounced<T>(value: T, ms = 350) {
 }
 
 /**
- * All places for a city, discovered from open data
- * (and AI-enriched when available). Discovery runs once per city and is saved.
+ * Mapped visitor places plus separately researched current trends. Discovery is saved and refreshed daily.
  */
 export function useCityPlaces(
   cityId: string | undefined,
-  prefs?: Pick<Trip, "interests" | "dietary" | "budgetStyle">,
+  prefs?: Pick<Trip, "interests" | "dietary" | "budgetStyle"> &
+    Partial<Pick<Trip, "startDate" | "endDate">>,
   /** Ask the AI to fine-tune places only while actively planning, to stay within AI rate limits. */
   opts: { enrich?: boolean } = {},
 ) {
   const app = useApp();
   useRegistry();
   const city = getCity(cityId);
-  // A thin result (e.g. the open-data API was rate-limiting) is retried on a later visit.
   const discovered =
     !!cityId &&
     Object.values(app.state.places).filter(
-      (p) => p.cityId === cityId && (p.source === "wiki" || p.source === "ai"),
+      (p) =>
+        p.cityId === cityId &&
+        p.discovery?.provider === "osm" &&
+        Date.now() - Date.parse(p.discovery.checkedAt) < TREND_CACHE_MS,
     ).length >= 8;
-  const prefsFor = () => ({
-    interests: prefs?.interests ?? app.state.prefs.activities,
-    dietary: prefs?.dietary ?? app.state.prefs.dietary,
-    budgetStyle: prefs?.budgetStyle ?? app.state.prefs.budget,
-  });
-  // 1) Open data first, so places appear right away.
   const q = useQuery({
-    queryKey: ["city-places", cityId],
+    queryKey: ["city-mapped-places-v3", cityId],
     enabled: !!city && !discovered,
-    staleTime: Infinity,
-    retry: 1,
+    staleTime: TREND_CACHE_MS,
+    retry: false,
     queryFn: async () => {
       const list = await discoverPlaces(city!, cityPlaces(city!.id));
       app.savePlaces(list);
       return list.length;
     },
   });
-  // 2) Then, if AI is on, quietly upgrade the top places and add tailored picks.
-  const enriched =
-    !!cityId &&
-    Object.values(app.state.places).some((p) => p.cityId === cityId && p.source === "ai");
-  const e = useQuery({
-    queryKey: ["city-enrich", cityId],
-    enabled:
-      !!city &&
-      app.ai &&
-      !q.isFetching &&
-      !enriched &&
-      Object.values(app.state.places).some((p) => p.cityId === cityId && p.source === "wiki"),
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async () => {
-      const ranked = cityPlaces(city!.id).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
-      const list = await enrichPlaces(city!, ranked, prefsFor());
-      if (list) app.savePlaces(list);
-      return list?.length ?? 0;
-    },
-  });
-  const places = useMemo(() => (cityId ? cityPlaces(cityId) : []), [cityId, app.state.places]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Refresh cached article-view evidence when planning with the Trendy interest.
-  // No social media claims are made when a place has no article or no fresh data.
-  const wantsTrends = !!opts.enrich && prefsFor().interests.includes("Trendy");
+  const places = useMemo(
+    () => (cityId ? cityPlaces(cityId).filter(isDiscoveryCandidate) : []),
+    [cityId, app.state.places],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
+  const wantsTrends =
+    !!opts.enrich && (prefs?.interests ?? app.state.prefs.activities).includes("Trendy");
+  const today = new Date().toISOString().slice(0, 10);
+  const window: TripWindow = {
+    startDate: prefs?.startDate || today,
+    endDate: prefs?.endDate || prefs?.startDate || today,
+  };
   const trendQuery = useQuery({
-    queryKey: ["city-trends", cityId],
-    enabled:
-      !!city &&
-      wantsTrends &&
-      !q.isFetching &&
-      places.some((p) => p.wiki && needsTrendRefresh(p.trend)),
-    staleTime: 6 * 60 * 60_000,
+    queryKey: ["city-web-trends-v3", cityId, window.startDate, window.endDate],
+    enabled: !!city && wantsTrends && app.ai,
+    staleTime: Math.min(TREND_CACHE_MS, 10 * 60_000),
     retry: false,
     queryFn: async () => {
-      const candidates = cityPlaces(city!.id).filter((p) => p.wiki && needsTrendRefresh(p.trend));
-      const data = await resolveTitles(
-        candidates.map((p) => p.wiki!),
-        AbortSignal.timeout(5000),
+      const result = await discoverTrendyPlaces(
+        city!,
+        cityPlaces(city!.id).filter(isDiscoveryCandidate),
+        window,
       );
-      const updated = candidates.flatMap((p) => {
-        const current = getPlace(p.id);
-        const article = data.get(p.wiki!);
-        return current && article?.trend
-          ? [{ ...current, trend: article.trend, popularity: article.popularity }]
-          : [];
-      });
-      app.savePlaces(updated);
-      return updated.length;
+      app.savePlaces(result.places);
+      return result;
     },
   });
+  const trendReport = trendQuery.data;
+  const trendMessage = !wantsTrends
+    ? ""
+    : !app.ai
+      ? "Live trends need a server-side GROQ_API_KEY. General places are still available."
+      : trendQuery.isError
+        ? "Live search could not finish. Check your server connection and try again."
+        : trendReport?.errors.length
+          ? `Some searches failed: ${trendReport.errors.join("; ")}. ${trendReport.places.length} mapped recommendations found.`
+          : trendReport
+            ? `${trendReport.researched} source-backed results found; ${trendReport.places.length} matched to real locations.`
+            : "";
   // 3) Finally, find real photos for anything still showing a placeholder.
   const needPhotos = places
     .filter((p) => isPlaceholderImage(p.image) && !photoTried.has(p.id))
     .map((p) => p.id);
   useQuery({
     queryKey: ["city-photos", cityId, needPhotos.join(",")],
-    enabled: !!city && needPhotos.length > 0 && !q.isFetching && !e.isFetching,
+    enabled: !!city && needPhotos.length > 0 && !q.isFetching,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -142,8 +126,16 @@ export function useCityPlaces(
   return {
     places,
     loading: q.isFetching,
-    enriching: e.isFetching,
+    enriching: false,
     checkingTrends: trendQuery.isFetching,
+    trendMessage,
+    retryTrends: () => void trendQuery.refetch(),
+    retryPlaces: () => void q.refetch(),
+    trendUnavailable:
+      wantsTrends &&
+      (!app.ai ||
+        (!trendQuery.isFetching && (!trendReport?.places.length || trendQuery.isError))) &&
+      !places.some((p) => trendFitsTrip(p.webTrend, window)),
     failed: q.isError,
     ai: app.ai,
   };

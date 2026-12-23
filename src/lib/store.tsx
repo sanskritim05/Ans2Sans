@@ -429,9 +429,15 @@ export function useApp() {
       // evidence instead of replacing it with an older snapshot of the place.
       const enriched = list.map((p) => {
         const previous = getPlace(p.id);
-        return previous?.trend && (!p.trend || previous.trend.through > p.trend.through)
-          ? { ...p, trend: previous.trend, popularity: previous.popularity ?? p.popularity ?? 0 }
-          : p;
+        const merged =
+          !p.discovery && previous?.trend && (!p.trend || previous.trend.through > p.trend.through)
+            ? { ...p, trend: previous.trend, popularity: previous.popularity ?? p.popularity ?? 0 }
+            : p;
+        return previous?.webTrend &&
+          !previous.webTrend.curatedUntil &&
+          (!merged.webTrend || previous.webTrend.checkedAt > merged.webTrend.checkedAt)
+          ? { ...merged, webTrend: previous.webTrend }
+          : merged;
       });
       registerPlaces(enriched);
       setState((s) => {

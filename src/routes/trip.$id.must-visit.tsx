@@ -8,7 +8,6 @@ import { useVenues } from "@/lib/use-venues";
 import { asPlace, normalizeName, matchesPlace, nearNYC, placeQuery } from "@/services/place-search";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { Gem, Heart, Loader2, Plus, Search, Star, X } from "lucide-react";
 import { PlaceRow, PriorityStar } from "@/components/app/cards";
 import {
@@ -22,10 +21,10 @@ import {
   pillButton,
 } from "@/components/app/ui";
 import { getCity, getPlace } from "@/data/registry";
-import { useCityPlaces, useDebounced } from "@/lib/hooks";
+import { useCityPlaces } from "@/lib/hooks";
+import { placeFitsTripDates, trendFitsTrip, trendBadge } from "@/lib/web-trends";
 import { useApp } from "@/lib/store";
 import type { Category, Place } from "@/lib/types";
-import { searchCityPlaces } from "@/services/wiki";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/trip/$id/must-visit")({
@@ -65,29 +64,41 @@ function MustVisit() {
   const [filter, setFilter] = useState("all");
   const trip = getTrip(id);
   const city = getCity(trip?.cityId);
-  const { places: all, loading } = useCityPlaces(trip?.cityId, trip, { enrich: true });
+  const {
+    places: all,
+    loading,
+    checkingTrends,
+    trendMessage,
+    retryTrends,
+    failed,
+    retryPlaces,
+    ai,
+  } = useCityPlaces(trip?.cityId, trip, { enrich: true });
   const venues = useVenues(city ? q : "", city);
-  const query = useDebounced(q.trim(), 450);
-  const remote = useQuery({
-    queryKey: ["place-search", city?.id, query],
-    enabled: !!city && query.length >= 3,
-    staleTime: 5 * 60_000,
-    queryFn: ({ signal }) => searchCityPlaces(city!, placeQuery(query), signal),
-  });
   const selectedIds = new Set(trip?.places.map((p) => p.placeId) ?? []);
   const f = FILTERS.find((x) => x.k === filter)!;
   const lower = normalizeName(placeQuery(q));
-  const inDates = (p: Place) =>
-    !p.eventDate || (!!trip && p.eventDate >= trip.startDate && p.eventDate <= trip.endDate);
-  const local = all.filter((p) => inDates(p) && matchesPlace(p, q));
-  const listed = city ? venues.hits.map((v) => asPlace(v, city.id)) : [];
-  const wiki = query === q.trim() ? (remote.data ?? []) : [];
-  const unique = new Map(
-    [...local, ...listed, ...wiki]
-      .filter((p) => !selectedIds.has(p.id) && f.match(p))
-      .map((p) => [p.id, p]),
+  const inDates = (p: Place) => !trip || placeFitsTripDates(p, trip);
+  const local = all.filter(
+    (p) =>
+      inDates(p) &&
+      matchesPlace(p, q) &&
+      (q || !trip?.interests.includes("Trendy") || !trendFitsTrip(p.webTrend, trip)),
   );
-  const results = [...unique.values()].sort(
+  const listed = city ? venues.hits.map((v) => asPlace(v, city.id)) : [];
+  const unique = new Map(
+    [...local, ...listed].filter((p) => !selectedIds.has(p.id) && f.match(p)).map((p) => [p.id, p]),
+  );
+  const deduped = [...unique.values()].filter(
+    (p, i, list) =>
+      list.findIndex(
+        (other) =>
+          normalizeName(other.name) === normalizeName(p.name) &&
+          Math.abs(other.lat - p.lat) < 0.003 &&
+          Math.abs(other.lng - p.lng) < 0.003,
+      ) === i,
+  );
+  const results = deduped.sort(
     (a, b) => Number(normalizeName(b.name) === lower) - Number(normalizeName(a.name) === lower),
   );
 
@@ -202,6 +213,86 @@ function MustVisit() {
         </section>
       )}
 
+      {trip.interests.includes("Trendy") && !q && (
+        <section className="mt-8">
+          <SectionHeading
+            title="Trending for your trip"
+            subtitle={
+              checkingTrends
+                ? "Finding seasonal must-sees, cafés and recent traveler favorites…"
+                : "Recent source-backed recommendations and events during your dates"
+            }
+          />
+          {!checkingTrends && trendMessage && (
+            <div className="mb-4 rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
+              <p>{trendMessage}</p>
+              {ai && (
+                <button className="mt-2 font-semibold text-primary underline" onClick={retryTrends}>
+                  Check again
+                </button>
+              )}
+            </div>
+          )}
+          <div className="space-y-3">
+            {!checkingTrends &&
+              !all.some(
+                (p) => !selectedIds.has(p.id) && inDates(p) && trendFitsTrip(p.webTrend, trip),
+              ) && (
+                <p className="text-sm text-muted-foreground">
+                  No verified matches for your dates yet. Explore nearby visitor places below; these
+                  are not labeled as trends.
+                </p>
+              )}
+            {(["seasonal", "now"] as const).map((signal) => {
+              const matches = all.filter(
+                (p) =>
+                  !selectedIds.has(p.id) &&
+                  inDates(p) &&
+                  trendFitsTrip(p.webTrend, trip) &&
+                  p.webTrend?.signal === signal,
+              );
+              if (!matches.length) return null;
+              return (
+                <div key={signal} className="space-y-3">
+                  <h3 className="font-display text-xl font-semibold">
+                    {signal === "seasonal" ? "Happening during your dates" : "Recently recommended"}
+                  </h3>
+                  {matches.map((p) => (
+                    <div key={p.id} className="space-y-1">
+                      <PlaceRow
+                        place={p}
+                        badge={<Tag tone="mint">{trendBadge(p.webTrend)}</Tag>}
+                        right={<AddBtn onClick={() => add(p, "must")} name={p.name} />}
+                      />
+                      <p className="px-2 text-xs text-muted-foreground">
+                        {p.webTrend!.signal === "seasonal" && (
+                          <span className="font-semibold">
+                            {p.webTrend!.activeFrom} to {p.webTrend!.activeThrough} ·{" "}
+                          </span>
+                        )}
+                        {p.webTrend!.reason}{" "}
+                        {p.webTrend!.sources.map((source) => (
+                          <a
+                            key={source.url}
+                            href={source.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mr-2 underline"
+                          >
+                            {source.title}
+                            {source.publishedDate ? ` (${source.publishedDate})` : ""}
+                          </a>
+                        ))}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="mt-8">
         <SectionHeading
           title={q ? "Search results" : `Explore ${city?.name ?? "this city"}`}
@@ -209,10 +300,25 @@ function MustVisit() {
             q
               ? `Near ${city?.name ?? "your destination"}`
               : loading
-                ? "gathering sights, eats & hidden gems…"
-                : `${all.length} places to pick from`
+                ? "Finding mapped visitor places…"
+                : `${results.length} places · general discovery, not trend rankings`
           }
         />
+        {failed && (
+          <div className="mb-3 rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
+            Map discovery is temporarily unavailable. You can still search for individual places by
+            name.
+            <button className="ml-2 font-semibold text-primary underline" onClick={retryPlaces}>
+              Retry
+            </button>
+          </div>
+        )}
+        {!q && (
+          <p className="mb-3 text-xs text-muted-foreground">
+            Visit times, costs and opening hours are planning estimates unless listed otherwise.
+            Check the venue before your trip.
+          </p>
+        )}
         <div className="relative mb-3">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -222,7 +328,7 @@ function MustVisit() {
             aria-label="Search places"
             className={`${inputCls} pl-12`}
           />
-          {(remote.isFetching || loading) && (
+          {(venues.loading || loading) && (
             <Loader2 className="absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-primary" />
           )}
         </div>
@@ -263,6 +369,16 @@ function MustVisit() {
               badge={
                 <>
                   <span>{p.category}</span>
+                  {p.discovery && (
+                    <a
+                      href={p.discovery.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline"
+                    >
+                      Map/source
+                    </a>
+                  )}
                   {p.tags.includes("Hidden gems") && (
                     <span className="flex items-center gap-0.5 text-sea-strong">
                       <Gem className="h-3 w-3" />
@@ -277,15 +393,11 @@ function MustVisit() {
               right={<AddBtn onClick={() => add(p, "must")} name={p.name} />}
             />
           ))}
-          {!loading &&
-            !venues.loading &&
-            !venues.failed &&
-            !remote.isFetching &&
-            !results.length && (
-              <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
-                Nothing matches yet. Try another word (e.g. “ramen”, “rooftop”, “castle”).
-              </p>
-            )}
+          {!loading && !venues.loading && !venues.failed && !results.length && (
+            <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
+              Nothing matches yet. Try another word (e.g. “ramen”, “rooftop”, “castle”).
+            </p>
+          )}
         </div>
       </section>
 

@@ -1,3 +1,4 @@
+import type { WebTrend } from "./web-trends";
 import type { PrepItem } from "./preparation";
 import type { TemperatureUnit } from "./temperature";
 export type Interest =
@@ -105,11 +106,21 @@ export type Place = {
   popularity?: number;
   /** Recent Wikipedia page-view evidence, not social media rankings. */
   trend?: { through: string; recentViews: number; previousViews: number };
+  /** Recent public-web evidence, separate from legacy article views. */
+  webTrend?: WebTrend;
   indoor?: boolean;
   /** Dietary options a restaurant is known to cater for. */
   diet?: string[];
-  source?: "wiki" | "ai" | "osm" | "nyc" | "custom";
+  source?: "wiki" | "ai" | "osm" | "nyc" | "custom" | "web";
   wiki?: string;
+  /** Identifies the actual visitor listing and distinguishes planning estimates. */
+  discovery?: {
+    provider: "osm" | "web";
+    checkedAt: string;
+    sourceUrl: string;
+    costBasis: "estimate" | "free";
+    listedHours?: string;
+  };
 };
 
 export type TripPlace = {

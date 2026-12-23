@@ -1,3 +1,5 @@
+import { placeCostLabel } from "@/lib/discovery";
+import { trendBadge } from "@/lib/web-trends";
 import { fmtMiles } from "@/lib/units";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Clock, Heart, Info, MapPin, RotateCcw, Sparkles, Wallet, X } from "lucide-react";
@@ -187,14 +189,14 @@ export function SwipeDeck({
             <div className="absolute inset-x-0 bottom-0 space-y-2 p-5 text-on-photo">
               <div className="flex flex-wrap gap-1.5">
                 <Tag tone="butter">{card.place.category}</Tag>
-                {card.trending && <Tag tone="mint">Trendy</Tag>}
+                {card.trending && <Tag tone="mint">{trendBadge(card.place.webTrend)}</Tag>}
               </div>
               <h2 className="text-3xl font-semibold leading-tight">{card.place.name}</h2>
               <p className="line-clamp-3 text-sm opacity-90">{card.place.description}</p>
               <div className="flex flex-wrap gap-3 text-xs font-bold">
                 <span className="flex items-center gap-1">
                   <Wallet className="h-3.5 w-3.5" />
-                  {card.place.cost ? `~${money(card.place.cost)}` : "Free"}
+                  {placeCostLabel(card.place, money)}
                 </span>
                 <span className="flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" />
@@ -259,14 +261,31 @@ export function SwipeDeck({
           <p>{top.place.description}</p>
           <ul className="mt-3 space-y-1 text-sm">
             <li>
-              <b>Hours:</b> {fmtHours(top.place.open, top.place.close)} (typical)
+              <b>Hours:</b> {fmtHours(top.place.open, top.place.close)} (planning estimate)
             </li>
             <li>
               <b>Suggested visit:</b> {fmtDuration(top.place.duration)}
             </li>
             <li>
-              <b>Estimated cost:</b> {top.place.cost ? money(top.place.cost) : "Free"} per person
+              <b>Estimated cost:</b> {placeCostLabel(top.place, money)} per person
             </li>
+            {top.place.discovery?.listedHours && (
+              <li>
+                <b>Mapped hours:</b> {top.place.discovery.listedHours} (check before visiting)
+              </li>
+            )}
+            {top.place.discovery && (
+              <li>
+                <a
+                  className="underline"
+                  href={top.place.discovery.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  View original listing
+                </a>
+              </li>
+            )}
             {top.place.address && (
               <li>
                 <b>Address:</b> {top.place.address}
@@ -277,6 +296,38 @@ export function SwipeDeck({
             <p className="mt-3 rounded-2xl bg-butter/70 p-3 text-sm">
               <b>Fun fact:</b> {top.place.funFact}
             </p>
+          )}
+          {top.trending && top.place.webTrend && (
+            <div className="mt-3 rounded-2xl bg-card p-3 text-sm">
+              <p className="font-bold">
+                {top.place.webTrend.signal === "seasonal"
+                  ? "Why visit during your trip"
+                  : "Why it's trending"}
+              </p>
+              <p className="mt-1">{top.place.webTrend.reason}</p>
+              <ul className="mt-2 space-y-1">
+                {top.place.webTrend.sources.map((source) => (
+                  <li key={source.url}>
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline"
+                    >
+                      {source.title}
+                    </a>
+                    <span className="ml-1 text-xs text-muted-foreground">
+                      {source.publishedDate}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {top.place.webTrend.signal === "seasonal"
+                  ? "Date-specific event or seasonal listing."
+                  : "Recent web coverage, not live social engagement metrics."}
+              </p>
+            </div>
           )}
           <p className="mt-3 text-sm font-bold">Why we picked it</p>
           <ul className="list-inside list-disc text-sm text-muted-foreground">

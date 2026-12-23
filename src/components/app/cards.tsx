@@ -1,3 +1,4 @@
+import { placeCostLabel } from "@/lib/discovery";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -143,7 +144,7 @@ export function PlaceRow({
           </span>
           <span className="flex items-center gap-0.5">
             <Wallet className="h-3 w-3" />
-            {place.cost ? `~${money(place.cost)}` : "Free"}
+            {placeCostLabel(place, money)}
           </span>
           {place.eventDate && (
             <span className="text-primary">Pop-up · {formatShort(place.eventDate)}</span>

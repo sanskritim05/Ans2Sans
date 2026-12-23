@@ -1,3 +1,4 @@
+import { placeFitsDay, hasSpecificDates, availabilityDatesLabel } from "./web-trends";
 import { crowdAt } from "./crowds";
 import { addDays, tripLength, fmtTime } from "./dates";
 import type { Activity, Day, Mode, Pace, Place, TripPlace } from "./types";
@@ -208,7 +209,7 @@ export function spaceMeals(
       return (
         p &&
         !used.has(a.id) &&
-        (!p.eventDate || p.eventDate === day.date) &&
+        placeFitsDay(p, day.date) &&
         (meal === "snack" ? isCafe(p) : !isCafe(p))
       );
     });
@@ -375,7 +376,7 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
 
     // Leave room for selected food stops in the daily activity allowance.
     const venues = remaining.filter(
-      ({ place }) => place.category === "Food" && (!place.eventDate || place.eventDate === date),
+      ({ place }) => place.category === "Food" && placeFitsDay(place, date),
     );
     const allowance =
       venues
@@ -398,14 +399,13 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
       };
       const ranked = [...remaining].sort((a, b) => cost(a) - cost(b));
       const pick = ranked.find(({ place }) => {
-        if (place.category === "Food" || (place.eventDate && place.eventDate !== date))
-          return false;
+        if (place.category === "Food" || !placeFitsDay(place, date)) return false;
         const travel = here ? travelMinutes(here, place, input.mode) : 0;
         const start = Math.max(t + travel, place.open * 60);
         return (
           start + place.duration <= place.close * 60 &&
           used + travel + place.duration <=
-            (acts.length && d + 1 < n && !place.eventDate
+            (acts.length && d + 1 < n && !hasSpecificDates(place)
               ? cap - Math.min(allowance, cap / 3)
               : cap) &&
           start < DAY_END
@@ -417,7 +417,10 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
         here &&
         d + 1 < n &&
         distanceKm(here, pick.place) > NEIGHBORHOOD_GAP_KM &&
-        !remaining.some((x) => x.place.eventDate === date && x.place.category !== "Food")
+        !remaining.some(
+          (x) =>
+            hasSpecificDates(x.place) && placeFitsDay(x.place, date) && x.place.category !== "Food",
+        )
       )
         break;
       const travel = here ? travelMinutes(here, pick.place, input.mode) : 0;
@@ -441,7 +444,7 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
         ({ place }) =>
           !groupNearby ||
           d + 1 === n ||
-          place.eventDate ||
+          hasSpecificDates(place) ||
           !acts.length ||
           acts.some((a) => distanceKm(input.lookup(a.placeId!)!, place) <= NEIGHBORHOOD_GAP_KM),
       )
@@ -467,8 +470,8 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
 
   const unscheduled = remaining.map(({ s, place }) => ({
     placeId: place.id,
-    reason: place.eventDate
-      ? `This pop-up is only available on ${place.eventDate}. Check your dates and schedule.`
+    reason: hasSpecificDates(place)
+      ? `This experience is only available during ${availabilityDatesLabel(place)}. Check your dates and schedule.`
       : place.category === "Food"
         ? "No suitable meal or coffee break was available during opening hours."
         : place.close - place.open < place.duration / 60
@@ -495,8 +498,7 @@ export function findStopSlot(
   floor = 0,
 ) {
   const acts = day.activities;
-  if ((place.eventDate && place.eventDate !== day.date) || acts.some((a) => a.placeId === place.id))
-    return;
+  if (!placeFitsDay(place, day.date) || acts.some((a) => a.placeId === place.id)) return;
   let best: { day: Day; score: number; start: number } | undefined;
   let first = 0;
   for (const [i, a] of acts.entries()) if (a.status !== "pending") first = i + 1;

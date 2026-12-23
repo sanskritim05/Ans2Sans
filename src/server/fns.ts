@@ -224,6 +224,21 @@ export const aiEnrichFn = createServerFn({ method: "POST" })
   .validator((d: Parameters<typeof import("./ai").enrichPlaces>[0]) => d)
   .handler(async ({ data }) => aiCall((ai) => ai.enrichPlaces(data)));
 
+export const aiTrendsFn = createServerFn({ method: "POST" })
+  .validator((d: import("./ai").WebTrendInput) => ({
+    city: String(d.city).trim().slice(0, 120),
+    country: String(d.country).trim().slice(0, 120),
+    region: String(d.region).trim().slice(0, 120),
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(d.startDate) ? d.startDate : "",
+    endDate: /^\d{4}-\d{2}-\d{2}$/.test(d.endDate) ? d.endDate : "",
+  }))
+  .handler(async ({ data }) => {
+    const { aiEnabled } = await import("./ai");
+    if (!aiEnabled()) throw new Error("GROQ_API_KEY is not configured");
+    // Public city and date data only; the cache bounds anonymous and signed-in requests.
+    return (await import("./trend-cache")).cachedTrendyPlaces(data);
+  });
+
 export const aiFilmingFn = createServerFn({ method: "POST" })
   .validator((d: { title: string; city?: string }) => d)
   .handler(async ({ data }) =>

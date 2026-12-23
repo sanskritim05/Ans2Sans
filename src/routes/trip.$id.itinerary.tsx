@@ -1,3 +1,4 @@
+import { placeFitsDay } from "@/lib/web-trends";
 import { addStops, placement } from "@/lib/add-stop";
 import { hasPhoto } from "@/lib/checkins";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
@@ -114,7 +115,7 @@ function Itinerary() {
   const over = trip.budget > 0 && estTotal > trip.budget;
   const scheduled = new Set(trip.days.flatMap((d) => d.activities.map((a) => a.placeId)));
   const addable = cityPlaces.filter(
-    (p) => !scheduled.has(p.id) && (!p.eventDate || p.eventDate === day?.date),
+    (p) => !scheduled.has(p.id) && (!day || placeFitsDay(p, day.date)),
   );
   const outdoorToday =
     day?.activities.filter(

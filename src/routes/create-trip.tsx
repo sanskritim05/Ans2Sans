@@ -235,8 +235,8 @@ function CreateTrip() {
             />
             {trip.interests.includes("Trendy") && (
               <p className="text-xs text-muted-foreground">
-                Trendy uses recent Wikipedia interest and popular places. Live social media rankings
-                aren't included.
+                Trendy combines recent traveler recommendations with seasonal experiences that match
+                your exact dates. Live social media rankings aren't included.
               </p>
             )}
             <p className="text-xs font-bold text-muted-foreground">
