@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -28,6 +28,12 @@ for (const asset of [
 
 export default defineConfig({
   server: { port: 3000 },
+  // Read this public trust root in Node. Keep Vite's file deny list intact.
+  define: {
+    __SUPABASE_ROOT_CA__: JSON.stringify(
+      readFileSync(new URL("./supabase/prod-ca-2021.crt", import.meta.url), "utf8"),
+    ),
+  },
   resolve: { dedupe: ["react", "react-dom", "@tanstack/react-router", "@tanstack/react-start"] },
   plugins: [
     tsConfigPaths(),

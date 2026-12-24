@@ -1,6 +1,8 @@
 /** Server-only PostgreSQL adapter for Ans2Sans. */
 import postgres from "postgres";
-import ca from "../../supabase/prod-ca-2021.crt?raw";
+
+// Vite embeds the public Supabase root certificate in the server build.
+declare const __SUPABASE_ROOT_CA__: string;
 
 let client: ReturnType<typeof postgres> | undefined;
 
@@ -10,7 +12,7 @@ function database() {
   return (client ??= postgres(url, {
     prepare: false,
     max: 2,
-    ssl: { ca, rejectUnauthorized: true },
+    ssl: { ca: __SUPABASE_ROOT_CA__, rejectUnauthorized: true },
     connect_timeout: 10,
     idle_timeout: 20,
   }));
