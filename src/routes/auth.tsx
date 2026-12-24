@@ -2,8 +2,7 @@ import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
-import { Brand } from "@/components/app/Brand";
-import welcome from "@/assets/welcome.jpg";
+import { Logo } from "@/components/app/Logo";
 import { Field, inputCls, pillButton } from "@/components/app/ui";
 import { emptyState, migrate, useApp } from "@/lib/store";
 import { loadStateFn, logInFn, signUpFn } from "@/server/fns";
@@ -109,8 +108,8 @@ function Auth() {
   };
 
   return (
-    <main className="page-enter mx-auto grid min-h-svh max-w-[90rem] gap-8 px-5 py-5 sm:px-8 lg:grid-cols-[1fr_1fr] lg:items-center lg:py-8">
-      <div className="relative mx-auto w-full max-w-md px-2 py-4 sm:px-4 lg:py-10">
+    <main className="travel-gradient min-h-svh">
+      <div className="page-enter relative mx-auto flex min-h-svh max-w-md flex-col px-6 py-6">
         <Link
           to="/welcome"
           search={next ? { next } : {}}
@@ -119,9 +118,7 @@ function Auth() {
         >
           <ChevronLeft className="h-5 w-5" />
         </Link>
-        <div className="mt-8">
-          <Brand />
-        </div>
+        <Logo className="mt-8" />
         <h1 className="mt-6 text-4xl font-semibold tracking-tight">
           {mode === "signup" ? "Create your account" : "Welcome back"}
         </h1>
@@ -210,18 +207,6 @@ function Auth() {
           Your trips and photos are saved to your account and sync across devices.
         </p>
       </div>
-      <aside className="travel-hero relative hidden min-h-[82svh] overflow-hidden rounded-[2rem] lg:block">
-        <img
-          src={welcome}
-          alt="Traveler with a backpack looking out over a mountain valley"
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 p-10 text-white">
-          <p className="font-display text-5xl leading-tight">Every trip has a story.</p>
-          <p className="mt-3 text-lg">Keep your plans and memories together.</p>
-        </div>
-      </aside>
     </main>
   );
 }
