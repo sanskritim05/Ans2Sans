@@ -357,6 +357,8 @@ export async function discoverTrendyPlaces(city: City, existing: Place[], window
   }
   return {
     places: updated,
+    guides: result.result.guides ?? [],
+    retryAt: result.result.retryAt ?? 0,
     researched: result.result.places.length,
     complete: result.result.complete !== false,
     errors: result.result.errors ?? [],

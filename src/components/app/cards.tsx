@@ -128,12 +128,12 @@ export function PlaceRow({
     >
       <img
         src={place.image}
-        alt={place.name}
+        alt=""
         loading="lazy"
         className="h-16 w-16 shrink-0 rounded-2xl object-cover"
       />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-bold">{place.name}</p>
+        <p className="line-clamp-2 font-bold">{place.name}</p>
         <p className="line-clamp-2 text-xs text-muted-foreground">
           {place.address || place.description}
         </p>

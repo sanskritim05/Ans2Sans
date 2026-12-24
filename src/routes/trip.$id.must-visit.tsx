@@ -21,8 +21,11 @@ import {
   pillButton,
 } from "@/components/app/ui";
 import { getCity, getPlace } from "@/data/registry";
+import { seasonalHighlights, guideMentions } from "@/lib/trip-highlights";
+import { recommend } from "@/lib/recommend";
 import { useCityPlaces } from "@/lib/hooks";
-import { placeFitsTripDates, trendFitsTrip, trendBadge } from "@/lib/web-trends";
+import { distinctPlaces } from "@/lib/place-identity";
+import { placeFitsTripDates, trendFitsTrip } from "@/lib/web-trends";
 import { useApp } from "@/lib/store";
 import type { Category, Place } from "@/lib/types";
 import { seo } from "@/lib/seo";
@@ -33,7 +36,6 @@ export const Route = createFileRoute("/trip/$id/must-visit")({
 });
 
 const FILTERS: { k: string; label: string; match: (p: Place) => boolean }[] = [
-  { k: "all", label: "Everything", match: () => true },
   {
     k: "sights",
     label: "Landmarks",
@@ -61,6 +63,7 @@ function MustVisit() {
   const { getTrip, updateTrip, state, savePlaces } = useApp();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(8);
   const [filter, setFilter] = useState("all");
   const trip = getTrip(id);
   const city = getCity(trip?.cityId);
@@ -72,11 +75,13 @@ function MustVisit() {
     retryTrends,
     failed,
     retryPlaces,
-    ai,
+    canRetryTrends,
+    trendsPaused,
+    trendGuides,
   } = useCityPlaces(trip?.cityId, trip, { enrich: true });
   const venues = useVenues(city ? q : "", city);
   const selectedIds = new Set(trip?.places.map((p) => p.placeId) ?? []);
-  const f = FILTERS.find((x) => x.k === filter)!;
+  const activeFilter = FILTERS.find((x) => x.k === filter);
   const lower = normalizeName(placeQuery(q));
   const inDates = (p: Place) => !trip || placeFitsTripDates(p, trip);
   const local = all.filter(
@@ -86,17 +91,24 @@ function MustVisit() {
       (q || !trip?.interests.includes("Trendy") || !trendFitsTrip(p.webTrend, trip)),
   );
   const listed = city ? venues.hits.map((v) => asPlace(v, city.id)) : [];
-  const unique = new Map(
-    [...local, ...listed].filter((p) => !selectedIds.has(p.id) && f.match(p)).map((p) => [p.id, p]),
-  );
-  const deduped = [...unique.values()].filter(
-    (p, i, list) =>
-      list.findIndex(
-        (other) =>
-          normalizeName(other.name) === normalizeName(p.name) &&
-          Math.abs(other.lat - p.lat) < 0.003 &&
-          Math.abs(other.lng - p.lng) < 0.003,
-      ) === i,
+  const selected = [...selectedIds].map((id) => getPlace(id)).filter((p): p is Place => !!p);
+  const bucketHere = q
+    ? []
+    : distinctPlaces(
+        state.bucket
+          .map((b) => getPlace(b.refId))
+          .filter((p): p is Place => !!p && inDates(p) && p.cityId === trip?.cityId),
+        selected,
+      );
+  const excluded = [...selected, ...bucketHere];
+  const deduped = distinctPlaces(
+    [...local, ...listed].filter(
+      (p) =>
+        !selectedIds.has(p.id) &&
+        (!activeFilter || activeFilter.match(p)) &&
+        (!!q || normalizeName(p.name) !== normalizeName(city?.name ?? "")),
+    ),
+    excluded,
   );
   const results = deduped.sort(
     (a, b) => Number(normalizeName(b.name) === lower) - Number(normalizeName(a.name) === lower),
@@ -108,12 +120,40 @@ function MustVisit() {
         <PageHeader title="Trip not found" />
       </Page>
     );
-  const bucketHere = state.bucket
-    .map((b) => getPlace(b.refId))
-    .filter(
-      (p): p is Place => !!p && inDates(p) && p.cityId === trip.cityId && !selectedIds.has(p.id),
-    );
+  const showTrends = trip.interests.includes("Trendy") && !q;
+  const live = showTrends ? all.filter((p) => inDates(p) && trendFitsTrip(p.webTrend, trip)) : [];
+  const highlights =
+    showTrends && city
+      ? seasonalHighlights(city, trip).filter(
+          (p) =>
+            !live.some((other) =>
+              other.webTrend?.sources.some((source) => source.url === p.webTrend?.sources[0]?.url),
+            ),
+        )
+      : [];
+  const trends = distinctPlaces([...live, ...highlights], excluded);
+  const hasTrends = trends.length > 0;
+  const candidates = distinctPlaces(results, trends);
+  const mentions = showTrends && city ? guideMentions(city, candidates, trendGuides) : [];
+  const picks =
+    showTrends && !hasTrends && !mentions.length && filter === "all"
+      ? recommend(trip, new Set(state.bucket.map((b) => b.refId)), state.taste, candidates).slice(
+          0,
+          3,
+        )
+      : [];
+  const featured = new Set([...mentions, ...picks].map(({ place }) => place.id));
+  const explore = candidates.filter((p) => !featured.has(p.id));
+  const usedLinks = new Set([
+    ...mentions.map((m) => m.guide.url),
+    ...trends.flatMap((p) => p.webTrend?.sources.map((s) => s.url) ?? []),
+  ]);
+  const moreGuides = trendGuides.filter((g) => !usedLinks.has(g.url));
   const add = (p: Place, source: "must" | "bucket") => {
+    if (!distinctPlaces([p], selected).length) {
+      toast.info("Already on your list");
+      return;
+    }
     savePlaces([p]);
     setQ("");
     updateTrip(id, (t) => ({
@@ -147,8 +187,7 @@ function MustVisit() {
         <SectionHeading title={`Selected (${must.length})`} />
         {must.length === 0 ? (
           <p className="rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
-            Nothing selected yet. Search for a place you want to visit, or skip if you're open to
-            suggestions.
+            Tap + to add a stop, or skip ahead for suggestions.
           </p>
         ) : (
           <div className="space-y-3">
@@ -161,9 +200,6 @@ function MustVisit() {
                   place={p}
                   badge={
                     <>
-                      <Tag tone="blush" className="py-0.5">
-                        Must-Visit
-                      </Tag>
                       {tp.priority && (
                         <Tag tone="butter" className="py-0.5">
                           High priority
@@ -213,44 +249,61 @@ function MustVisit() {
         </section>
       )}
 
-      {trip.interests.includes("Trendy") && !q && (
+      {showTrends && (
         <section className="mt-8">
           <SectionHeading
             title="Trending for your trip"
             subtitle={
-              checkingTrends
-                ? "Finding seasonal must-sees, cafés and recent traveler favorites…"
-                : "Recent source-backed recommendations and events during your dates"
+              hasTrends
+                ? undefined
+                : checkingTrends
+                  ? "Checking local guides and events…"
+                  : mentions.length
+                    ? "Places mentioned in local guides"
+                    : trendMessage && !trendsPaused
+                      ? undefined
+                      : "No verified trends for these dates yet."
             }
           />
-          {!checkingTrends && trendMessage && (
-            <div className="mb-4 rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
-              <p>{trendMessage}</p>
-              {ai && (
-                <button className="mt-2 font-semibold text-primary underline" onClick={retryTrends}>
-                  Check again
-                </button>
-              )}
+          {mentions.length > 0 && (
+            <div className="mb-5 space-y-3">
+              {mentions.map(({ place, guide }) => (
+                <div key={place.id}>
+                  <PlaceRow
+                    place={place}
+                    right={<AddBtn onClick={() => add(place, "must")} name={place.name} />}
+                  />
+                  <a
+                    className="text-xs text-primary underline"
+                    href={guide.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {guide.title} ↗
+                  </a>
+                </div>
+              ))}
             </div>
           )}
+          {!checkingTrends &&
+            trendMessage &&
+            (!hasTrends || canRetryTrends) &&
+            (!trendsPaused || (!trendGuides.length && !picks.length)) && (
+              <div className="mb-4 rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
+                <p>{trendMessage}</p>
+                {canRetryTrends && (
+                  <button
+                    className="mt-2 font-semibold text-primary underline"
+                    onClick={retryTrends}
+                  >
+                    Check again
+                  </button>
+                )}
+              </div>
+            )}
           <div className="space-y-3">
-            {!checkingTrends &&
-              !all.some(
-                (p) => !selectedIds.has(p.id) && inDates(p) && trendFitsTrip(p.webTrend, trip),
-              ) && (
-                <p className="text-sm text-muted-foreground">
-                  No verified matches for your dates yet. Explore nearby visitor places below; these
-                  are not labeled as trends.
-                </p>
-              )}
             {(["seasonal", "now"] as const).map((signal) => {
-              const matches = all.filter(
-                (p) =>
-                  !selectedIds.has(p.id) &&
-                  inDates(p) &&
-                  trendFitsTrip(p.webTrend, trip) &&
-                  p.webTrend?.signal === signal,
-              );
+              const matches = trends.filter((p) => p.webTrend?.signal === signal);
               if (!matches.length) return null;
               return (
                 <div key={signal} className="space-y-3">
@@ -261,7 +314,6 @@ function MustVisit() {
                     <div key={p.id} className="space-y-1">
                       <PlaceRow
                         place={p}
-                        badge={<Tag tone="mint">{trendBadge(p.webTrend)}</Tag>}
                         right={<AddBtn onClick={() => add(p, "must")} name={p.name} />}
                       />
                       <p className="px-2 text-xs text-muted-foreground">
@@ -270,7 +322,7 @@ function MustVisit() {
                             {p.webTrend!.activeFrom} to {p.webTrend!.activeThrough} ·{" "}
                           </span>
                         )}
-                        {p.webTrend!.reason}{" "}
+                        {(p.address || p.description !== p.webTrend!.reason) && p.webTrend!.reason}{" "}
                         {p.webTrend!.sources.map((source) => (
                           <a
                             key={source.url}
@@ -290,9 +342,41 @@ function MustVisit() {
               );
             })}
           </div>
+          {moreGuides.length > 0 && (
+            <details className="my-5" open={!hasTrends && !mentions.length}>
+              <summary className="cursor-pointer font-semibold">
+                Local guides &amp; event calendars
+              </summary>
+
+              {moreGuides.map((guide) => (
+                <a
+                  key={guide.url}
+                  href={guide.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block border-b py-2 text-sm text-primary hover:underline"
+                >
+                  {guide.title} ↗{" "}
+                  <span className="block text-xs text-muted-foreground">{guide.domain}</span>
+                </a>
+              ))}
+            </details>
+          )}
         </section>
       )}
 
+      {picks.length > 0 && (
+        <div className="mt-6 space-y-3">
+          <h3 className="font-semibold">Suggested places based on your trip preferences</h3>
+          {picks.map(({ place }) => (
+            <PlaceRow
+              key={place.id}
+              place={place}
+              right={<AddBtn onClick={() => add(place, "must")} name={place.name} />}
+            />
+          ))}
+        </div>
+      )}
       <section className="mt-8">
         <SectionHeading
           title={q ? "Search results" : `Explore ${city?.name ?? "this city"}`}
@@ -301,9 +385,40 @@ function MustVisit() {
               ? `Near ${city?.name ?? "your destination"}`
               : loading
                 ? "Finding mapped visitor places…"
-                : `${results.length} places · general discovery, not trend rankings`
+                : `${explore.length} places`
           }
         />
+        <div className="relative my-5">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setLimit(8);
+              setFilter("all");
+            }}
+            placeholder="Search landmarks, neighborhoods, shops or cafés…"
+            aria-label="Search places"
+            className={`${inputCls} pl-12`}
+          />
+          {q ? (
+            <button
+              aria-label="Clear search"
+              onClick={() => {
+                setQ("");
+                setLimit(8);
+                setFilter("all");
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-2"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            (venues.loading || loading) && (
+              <Loader2 className="absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-primary" />
+            )
+          )}
+        </div>
         {failed && (
           <div className="mb-3 rounded-2xl border bg-card p-3 text-sm text-muted-foreground">
             Map discovery is temporarily unavailable. You can still search for individual places by
@@ -319,22 +434,16 @@ function MustVisit() {
             Check the venue before your trip.
           </p>
         )}
-        <div className="relative mb-3">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search landmarks, neighborhoods, shops or cafés…"
-            aria-label="Search places"
-            className={`${inputCls} pl-12`}
-          />
-          {(venues.loading || loading) && (
-            <Loader2 className="absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-primary" />
-          )}
-        </div>
         <div className="no-scrollbar -mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1">
           {FILTERS.map((x) => (
-            <Chip key={x.k} selected={filter === x.k} onClick={() => setFilter(x.k)}>
+            <Chip
+              key={x.k}
+              selected={filter === x.k}
+              onClick={() => {
+                setFilter(filter === x.k ? "all" : x.k);
+                setLimit(8);
+              }}
+            >
               {x.label}
             </Chip>
           ))}
@@ -362,7 +471,7 @@ function MustVisit() {
             Array.from({ length: 4 }, (_, i) => (
               <div key={i} className="h-20 animate-pulse rounded-3xl bg-card/70" />
             ))}
-          {results.slice(0, 60).map((p) => (
+          {explore.slice(0, limit).map((p) => (
             <PlaceRow
               key={p.id}
               place={p}
@@ -393,11 +502,23 @@ function MustVisit() {
               right={<AddBtn onClick={() => add(p, "must")} name={p.name} />}
             />
           ))}
-          {!loading && !venues.loading && !venues.failed && !results.length && (
-            <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
-              Nothing matches yet. Try another word (e.g. “ramen”, “rooftop”, “castle”).
-            </p>
+          {explore.length > limit && (
+            <button
+              className="w-full rounded-full border py-3 font-semibold text-primary"
+              onClick={() => setLimit((n) => n + 12)}
+            >
+              Show more places
+            </button>
           )}
+          {(q || filter !== "all") &&
+            !loading &&
+            !venues.loading &&
+            !venues.failed &&
+            !results.length && (
+              <p className="rounded-3xl bg-card p-5 text-center text-sm text-muted-foreground">
+                Nothing matches yet. Try another word (e.g. “ramen”, “rooftop”, “castle”).
+              </p>
+            )}
         </div>
       </section>
 

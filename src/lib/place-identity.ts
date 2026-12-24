@@ -28,7 +28,11 @@ export function sameStop(a: string, b: string, lookup: Lookup) {
   if (a === b) return true;
   const p = lookup(a),
     q = lookup(b);
-  if (!p || !q || availabilityDatesLabel(p) !== availabilityDatesLabel(q) || p.cityId !== q.cityId)
+  return !!p && !!q && samePlace(p, q);
+}
+export function samePlace(p: Place, q: Place) {
+  if (p.id === q.id) return true;
+  if (availabilityDatesLabel(p) !== availabilityDatesLabel(q) || p.cityId !== q.cityId)
     return false;
   const key = normalizeName(p.name);
   if (!key || key !== normalizeName(q.name)) return false;
@@ -73,4 +77,22 @@ export function reconcilePlaces(trip: Trip, lookup: Lookup): Trip {
     unscheduled.push({ ...u, placeId: match?.placeId ?? u.placeId });
   }
   return { ...trip, places, unscheduled };
+}
+
+// Match within each name so a large discovery list doesn't require comparing every pair.
+export function distinctPlaces(places: Place[], excluded: Place[] = []) {
+  const byName = new Map<string, Place[]>();
+  const ids = new Set<string>();
+  const include = (place: Place) => {
+    if (ids.has(place.id)) return false;
+    ids.add(place.id);
+    const name = normalizeName(place.name);
+    const group = byName.get(name) ?? [];
+    if (group.some((other) => samePlace(place, other))) return false;
+    group.push(place);
+    byName.set(name, group);
+    return true;
+  };
+  excluded.forEach(include);
+  return places.filter(include);
 }
