@@ -58,4 +58,31 @@ describe("shared web trend cache", () => {
     expect(await cachedTrendyPlaces(freshRequest)).toMatchObject({ result: { places: [] } });
     expect(mocks.search).toHaveBeenCalledTimes(1);
   });
+  it("shares provider cooldowns across trips and resumes after expiry", async () => {
+    vi.useFakeTimers();
+    try {
+      const retryAt = Date.now() + 193000;
+      mocks.search.mockResolvedValueOnce({ places: [], complete: false, retryAt });
+      const trip = { ...request, city: "Limited city" };
+      const partial = {
+        checkedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+        result: { places: [{ name: "Museum" }], complete: false },
+      };
+      mocks.get.mockResolvedValueOnce(partial);
+      expect(await cachedTrendyPlaces(trip)).toMatchObject({
+        checkedAt: partial.checkedAt,
+        result: { places: partial.result.places, retryAt },
+      });
+      expect((await cachedTrendyPlaces({ ...trip, city: "Next city" }))?.result.retryAt).toBe(
+        retryAt,
+      );
+      expect(mocks.search).toHaveBeenCalledTimes(1);
+      expect(mocks.put).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(193000);
+      expect((await cachedTrendyPlaces(trip))?.result.retryAt).toBeUndefined();
+      expect(mocks.search).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

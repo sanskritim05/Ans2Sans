@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { searchTrendyPlaces, TREND_SEARCHES } from "./ai";
+import { searchTrendyPlaces } from "./ai";
+vi.mock("./db", () => ({ get: async () => null, put: async () => null }));
 const request = {
   city: "Test City",
   country: "US",
@@ -39,28 +40,31 @@ const answer = (content: string) =>
   new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }] }));
 
 describe("targeted Groq trend research", () => {
-  beforeEach(() => vi.setSystemTime(new Date("2026-12-22T12:00:00Z")));
+  beforeEach(() => {
+    vi.stubEnv("TAVILY_API_KEY", "");
+    vi.setSystemTime(new Date("2026-12-22T12:00:00Z"));
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
-  it("runs five category-specific searches and accepts recent and undated seasonal evidence", async () => {
+  it("batches all five categories and accepts recent and undated seasonal evidence", async () => {
     const fetchMock = vi.fn().mockImplementation(async (_url, settings) => {
       const body = JSON.parse(settings.body);
       expect(body.tools).toEqual([{ type: "browser_search" }]);
       expect(body.response_format).toBeUndefined();
       expect(body.messages[0].content).toContain(request.startDate);
-      const match = TREND_SEARCHES.find(([, prompt]) => body.messages[0].content.includes(prompt));
-      expect(match).toBeDefined();
-      return answer(JSON.stringify({ places: match![0] === "seasonal" ? [seasonal] : [item] }));
+      for (const term of ["seasonal", "cafes", "restaurants", "social", "events"])
+        expect(body.messages[0].content).toContain(term);
+      return answer(JSON.stringify({ places: [seasonal, item, item] }));
     });
     vi.stubGlobal("fetch", fetchMock);
     const result = await searchTrendyPlaces(request);
     expect(result?.places).toEqual([seasonal, item]);
     expect(result?.complete).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it("uses strict extraction as fallback but rejects URLs invented during extraction", async () => {
     const fetchMock = vi.fn().mockImplementation(async (_url, settings) => {
@@ -93,12 +97,47 @@ describe("targeted Groq trend research", () => {
   it("reports provider failures instead of treating them as empty successful results", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response("Rate limit", { status: 429 })),
+      vi.fn(
+        async () => new Response("Rate limit", { status: 429, headers: { "Retry-After": "193" } }),
+      ),
     );
     const result = await searchTrendyPlaces(request);
     expect(result?.complete).toBe(false);
-    expect(result?.errors).toHaveLength(5);
-    expect(result?.errors?.every((error) => error.includes("HTTP 429"))).toBe(true);
+    expect(result?.retryAt).toBe(Date.now() + 193000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("stops on extraction throttling and honors HTTP dates", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(answer("Unstructured evidence"))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 429,
+            headers: { "Retry-After": new Date(Date.now() + 30000).toUTCString() },
+          }),
+        ),
+    );
+    expect((await searchTrendyPlaces(request))?.retryAt).toBe(Date.now() + 30000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("does not re-extract valid empty results", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer('{"places":[]}')),
+    );
+    expect((await searchTrendyPlaces(request))?.complete).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("stops on a Tavily limit without spending another request", async () => {
+    vi.stubEnv("TAVILY_API_KEY", "test-key");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 429 })),
+    );
+    expect((await searchTrendyPlaces(request))?.retryAt).toBe(Date.now() + 60000);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("uses Tavily result URLs and publication dates, rejecting invented references", async () => {
     vi.stubEnv("TAVILY_API_KEY", "test-key");
@@ -134,5 +173,35 @@ describe("targeted Groq trend research", () => {
       url: sources[0]!.url,
       publishedDate: date,
     });
+  });
+  it("keeps safe Tavily links when Groq is limited and skips extraction during cooldown", async () => {
+    vi.stubEnv("TAVILY_API_KEY", "test-key");
+    const mock = vi.fn(async (url: string) =>
+      url.includes("tavily")
+        ? Response.json({
+            results: [
+              { title: "City guide", url: "https://travel.example/city", content: "Guide" },
+              { title: "Invalid", url: "javascript:alert(1)", content: "Invalid" },
+            ],
+          })
+        : new Response(null, { status: 429 }),
+    );
+    vi.stubGlobal("fetch", mock);
+    const other = { ...request, city: "Other City" };
+    const first = await searchTrendyPlaces(other);
+    expect(first?.guides).toEqual([
+      {
+        title: "City guide",
+        url: "https://travel.example/city",
+        domain: "travel.example",
+        excerpt: "Guide",
+      },
+    ]);
+    expect(first?.places).toEqual([]);
+    const second = await searchTrendyPlaces(other, first?.retryAt);
+    expect(second?.guides).toEqual(first?.guides);
+    expect(mock).toHaveBeenCalledTimes(3);
+    await searchTrendyPlaces({ ...other, endDate: "2026-12-30" }, first?.retryAt);
+    expect(mock).toHaveBeenCalledTimes(4);
   });
 });
