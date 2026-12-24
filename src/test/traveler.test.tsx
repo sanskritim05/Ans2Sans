@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { beforeAll, afterAll, beforeEach, afterEach, expect, it, vi } from "vitest";
 import { emptyState, newDraftTrip, StoreProvider } from "@/lib/store";
 import { suggestMode } from "@/services/routing";
+import { TripNav } from "@/components/app/TripNav";
+import type { Trip } from "@/lib/types";
 import { routeTree } from "@/routeTree.gen";
 import { buildCity, searchCities } from "@/services/geo";
 
@@ -12,6 +14,7 @@ vi.mock("@/routes/__root", async () => {
   return { Route: createRootRoute() };
 });
 const filmApi = vi.hoisted(() => ({
+  trends: vi.fn(),
   upload: vi.fn(),
   session: vi.fn(async () => ({ user: null as null | { id: string; name: string }, ai: false })),
   search: vi.fn(),
@@ -34,6 +37,7 @@ vi.mock("@/services/geo", async (original) => ({
 
 vi.mock("@/services/live", () => ({
   discoverPlaces: async () => [],
+  discoverTrendyPlaces: filmApi.trends,
   findFilmingLocations: filmApi.search,
 }));
 
@@ -67,7 +71,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function visit(path: string, step = 1) {
+function visit(path: string, step = 1, workspace?: Trip) {
   const trip = newDraftTrip("test", step > 1 ? "paris" : "");
   trip.step = step;
   if (path.includes("tripId=test") || path === "/")
@@ -77,6 +81,12 @@ function visit(path: string, step = 1) {
     routeTree,
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: [path] }),
+    InnerWrap: ({ children }) => (
+      <>
+        {workspace && <TripNav trip={workspace} />}
+        {children}
+      </>
+    ),
   });
   render(
     <QueryClientProvider client={queryClient}>
@@ -128,11 +138,25 @@ it("distinguishes search failure from no matches and supports retry", async () =
 });
 it("walks from welcome to signup, checks invalid input and switches to login", async () => {
   visit("/welcome");
-  fireEvent.click(await screen.findByRole("link", { name: "Start for free" }));
+  const signup = await screen.findByRole("link", { name: "Start for free" });
+  const checkBrand = () => {
+    expect(screen.getByRole("main")).toContainElement(screen.getByAltText("Ans 2 Sans"));
+    expect(screen.getByAltText("Ans 2 Sans")).toHaveAttribute("src", "/ans2sans-web.png");
+    expect(screen.getByRole("main").querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getByAltText("Ans 2 Sans").closest(".travel-gradient")).toBeInTheDocument();
+  };
+  checkBrand();
+  expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+    "href",
+    "#how-it-works",
+  );
+  expect(document.getElementById("how-it-works")).toBeInTheDocument();
+  fireEvent.click(signup);
   fireEvent.click(await screen.findByRole("button", { name: "Create account" }));
   expect(screen.getByText("Enter a valid email address")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Log in" }));
   expect(screen.getByText("Welcome back")).toBeInTheDocument();
+  checkBrand();
   expect(screen.queryByText("Enter a valid email address")).toBeNull();
 });
 
@@ -851,27 +875,31 @@ it("maps the selected day and navigates to a chosen stop from the device locatio
   );
   trip.days.push({ date: trip.endDate, activities });
   localStorage.setItem("ans2sans:v3", JSON.stringify(state));
-  visit("/trip/ny-trip/itinerary");
-  fireEvent.click(await screen.findByText("Day 1 map & directions"));
-  expect(screen.getByText(/Add a place to this day/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: /Day 2/ }));
+  visit("/trip/ny-trip/itinerary", 1, trip);
+  fireEvent.click(await screen.findByRole("tab", { name: /Day 2/ }));
+  expect(screen.queryByLabelText("Map of stops")).toBeNull();
+  expect(screen.queryByText(/map & directions/i)).toBeNull();
+  const mapTab = screen.getByRole("link", { name: "Map" });
+  await waitFor(() => expect(mapTab.getAttribute("href")).toContain("day=1"));
+  fireEvent.click(mapTab);
   expect(await screen.findByLabelText("Map of stops")).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Day 2 map" })).toBeNull();
-  const destination = screen.getByLabelText("Navigation destination");
-  expect(destination).toHaveValue("day-map-2");
-  expect(destination.querySelectorAll("option")).toHaveLength(3);
-  fireEvent.change(destination, { target: { value: "day-map-3" } });
-  fireEvent.click(screen.getByRole("button", { name: /transit/i }));
+  expect(
+    screen.getByRole("link", { name: "Navigate to Next park in Google Maps" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Dinner spot/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Transit" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Transit" })).toHaveAttribute("aria-pressed", "true"),
+  );
   const link = screen.getByRole("link", { name: "Navigate to Dinner spot in Google Maps" });
   const params = new URL(link.getAttribute("href")!).searchParams;
   expect(params.get("destination")).toBe("40.3,-74");
   expect(params.has("origin")).toBe(false);
   expect(params.get("dir_action")).toBe("navigate");
   expect(params.get("travelmode")).toBe("transit");
-  fireEvent.click(screen.getByRole("link", { name: "Full map" }));
+
   expect(await screen.findByText("Day 2 itinerary")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Transit" })).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(screen.getByText("Day 2 itinerary"));
+  fireEvent.click(screen.getByRole("link", { name: "Itinerary" }));
   expect(await screen.findByRole("tab", { name: /Day 2/ })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -2116,4 +2144,124 @@ it("offers the Trendy interest in trip planning and persists it", async () => {
   expect(
     screen.getByText(/itinerary uses|main transport|will use this option/i),
   ).toBeInTheDocument();
+});
+
+it.each([true, false])(
+  "distinguishes a failed session from disabled trends (offline %s)",
+  async (offline) => {
+    seedNYTrip();
+    const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+    state.trips[0].interests = ["Trendy"];
+    localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+    if (offline) filmApi.session.mockRejectedValueOnce(new Error("server unavailable"));
+    visit("/trip/ny-trip/must-visit");
+    expect(
+      await screen.findByText(
+        offline
+          ? /Couldn’t connect to the server to check live trends/
+          : /Live trends aren’t configured/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/GROQ_API_KEY/)).toBeNull();
+  },
+);
+
+it("keeps local guides visible during a limit and enables retry after expiry", async () => {
+  seedNYTrip();
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  state.trips[0].interests = ["Trendy"];
+  state.places.gallery = {
+    id: "gallery",
+    cityId: "ny-test",
+    name: "Sample Gallery",
+    category: "Museum",
+    image: "gallery.jpg",
+    description: "Art gallery",
+    tags: ["Art"],
+    lat: 40.76,
+    lng: -73.98,
+    cost: 0,
+    duration: 30,
+  };
+
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  filmApi.session.mockResolvedValueOnce({ user: null, ai: true });
+  filmApi.trends
+    .mockImplementationOnce(async () => ({
+      places: [],
+      researched: 0,
+      complete: false,
+      guides: [{ title: "NYC guide", url: "https://travel.example/nyc", domain: "travel.example" }],
+      errors: ["HTTP 429"],
+      retryAt: Date.now() + 500,
+    }))
+    .mockResolvedValueOnce({ places: [], researched: 0, complete: true, errors: [] });
+  visit("/trip/ny-trip/must-visit");
+  await screen.findByRole("link", { name: /NYC guide/ });
+  expect(screen.getByRole("link", { name: /NYC guide/ })).toHaveAttribute(
+    "href",
+    "https://travel.example/nyc",
+  );
+  expect(
+    screen.queryByText(
+      /429|Live updates are paused|Live trends are busy|No verified matches|Check again/,
+    ),
+  ).toBeNull();
+  expect(screen.getByText("Suggested places based on your trip preferences")).toBeInTheDocument();
+  expect(screen.getByText("Trending for your trip")).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button", { name: /^Add / })[0]!);
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].places).toHaveLength(1),
+  );
+  const button = await screen.findByRole("button", { name: "Check again" }, { timeout: 2000 });
+  expect(filmApi.trends).toHaveBeenCalledTimes(1);
+  fireEvent.click(button);
+  await waitFor(() => expect(filmApi.trends).toHaveBeenCalledTimes(2));
+});
+
+it("lets a guest add a seasonal NYC stop while live extraction is limited", async () => {
+  seedNYTrip();
+  const state = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+  const trip = state.trips[0];
+  trip.interests = ["Trendy"];
+  trip.startDate = trip.days[0].date = "2026-12-28";
+  trip.endDate = "2026-12-29";
+  localStorage.setItem("ans2sans:v3", JSON.stringify(state));
+  filmApi.session.mockResolvedValueOnce({ user: null, ai: true });
+  filmApi.trends.mockClear().mockResolvedValueOnce({
+    places: [],
+    guides: [],
+    complete: false,
+    errors: ["HTTP 429"],
+    retryAt: Date.now() + 60000,
+  });
+  visit("/trip/ny-trip/must-visit");
+  expect(await screen.findByText("Trending for your trip")).toBeInTheDocument();
+  expect(screen.getByText("Happening during your dates")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add Costume Art at The Met" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Add Holiday Train Show/ })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Add Holiday Shops at Bryant Park" }));
+  await waitFor(() => {
+    const saved = JSON.parse(localStorage.getItem("ans2sans:v3")!);
+    const id = saved.trips[0].places[0]?.placeId;
+    expect(saved.places[id]?.webTrend.activeThrough).toBe("2027-01-03");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Continue to recommendations" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Done Selecting Places" }));
+  await screen.findByText("Review your places");
+  expect(screen.getAllByText("Holiday Shops at Bryant Park")).toHaveLength(1);
+  expect(filmApi.trends).toHaveBeenCalledTimes(1);
+});
+
+it("keeps search in Explore and clears the category on a second tap", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/must-visit");
+  const search = await screen.findByLabelText("Search places");
+  expect(screen.getByText("Explore New York").closest("section")).toContainElement(search);
+  expect(screen.queryByRole("button", { name: "Everything" })).toBeNull();
+  const stores = screen.getByRole("button", { name: "Stores" });
+  fireEvent.click(stores);
+  expect(stores).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(stores);
+  expect(stores).toHaveAttribute("aria-pressed", "false");
 });
