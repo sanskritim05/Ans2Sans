@@ -3,7 +3,6 @@ import { addStops, bestSlot, slotReason, placement } from "@/lib/add-stop";
 import { placeFitsDay } from "@/lib/web-trends";
 import { hasPhoto } from "@/lib/checkins";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
-import { DayMap } from "@/components/app/DayMap";
 import { PopupBoard } from "@/components/app/PopupBoard";
 import { nearNYC } from "@/services/place-search";
 import { AddByAddress } from "@/components/app/AddByAddress";
@@ -440,7 +439,6 @@ function Itinerary() {
           </div>
           {day && (
             <div className="mt-4">
-              <DayMap day={day} index={dayIdx} tripId={id} transport={trip.transport} />
               {dayWeather && (
                 <div
                   className={cn(
