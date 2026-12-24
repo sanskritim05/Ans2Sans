@@ -70,6 +70,7 @@ export function TripNav({ trip }: { trip: Trip }) {
   const id = trip.id;
   const { today } = useApp();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const day = useRouterState({ select: (s) => s.location.search.day });
   const [open, setOpen] = useState(false);
   const phase = tripPhase(trip, today);
   const visible = [
@@ -102,7 +103,10 @@ export function TripNav({ trip }: { trip: Trip }) {
               key={to}
               to={to}
               params={{ id }}
-              activeOptions={{ exact: true }}
+              search={
+                (to === links[0].to || to === links[1].to) && typeof day === "number" ? { day } : {}
+              }
+              activeOptions={{ exact: true, includeSearch: false }}
               className={
                 tab + " data-[status=active]:border-primary data-[status=active]:text-primary"
               }
