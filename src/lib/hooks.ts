@@ -14,7 +14,7 @@ import { getRoute } from "@/services/routing";
 import { getTripWeather, type DayWeather } from "@/services/weather";
 import { addDays, tripLength } from "./dates";
 import { useApp } from "./store";
-import { TREND_CACHE_MS, trendFitsTrip, type TripWindow } from "./web-trends";
+import { TREND_CACHE_MS, type TripWindow } from "./web-trends";
 import { isDiscoveryCandidate } from "./discovery";
 import type { Mode, Place, Trip } from "./types";
 
@@ -82,8 +82,15 @@ export function useCityPlaces(
   };
   const trendQuery = useQuery({
     queryKey: ["city-web-trends-v3", cityId, window.startDate, window.endDate],
-    enabled: !!city && wantsTrends && app.ai,
-    staleTime: Math.min(TREND_CACHE_MS, 10 * 60_000),
+    enabled: !!city && wantsTrends && app.online && app.ai,
+    staleTime: ({ state }) =>
+      state.data?.retryAt
+        ? Math.max(0, state.data.retryAt - state.dataUpdatedAt)
+        : state.data?.complete
+          ? TREND_CACHE_MS
+          : 5 * 60_000,
+    gcTime: TREND_CACHE_MS,
+    refetchOnWindowFocus: false,
     retry: false,
     queryFn: async () => {
       const result = await discoverTrendyPlaces(
@@ -96,17 +103,30 @@ export function useCityPlaces(
     },
   });
   const trendReport = trendQuery.data;
+  const retryAt = trendReport?.retryAt ?? 0;
+  const [, refreshRetry] = useState(0);
+  useEffect(() => {
+    const delay = retryAt - Date.now();
+    if (delay <= 0) return;
+    const timer = setTimeout(() => refreshRetry((n) => n + 1), Math.min(delay + 50, 2147483647));
+    return () => clearTimeout(timer);
+  }, [retryAt]);
+  const waiting = retryAt > Date.now();
   const trendMessage = !wantsTrends
     ? ""
-    : !app.ai
-      ? "Live trends need a server-side GROQ_API_KEY. General places are still available."
-      : trendQuery.isError
-        ? "Live search could not finish. Check your server connection and try again."
-        : trendReport?.errors.length
-          ? `Some searches failed: ${trendReport.errors.join("; ")}. ${trendReport.places.length} mapped recommendations found.`
-          : trendReport
-            ? `${trendReport.researched} source-backed results found; ${trendReport.places.length} matched to real locations.`
-            : "";
+    : !app.online
+      ? "Couldn’t connect to the server to check live trends. Refresh the page to reconnect."
+      : !app.ai
+        ? "Live trends aren’t configured on this server. You can still browse other places."
+        : trendQuery.isError
+          ? "Live search could not finish. Check your server connection and try again."
+          : retryAt
+            ? waiting
+              ? "Live updates are paused."
+              : "You can check live trends again now."
+            : trendReport?.errors.length
+              ? "Live trends couldn’t load. Try again or explore other places."
+              : "";
   // 3) Finally, find real photos for anything still showing a placeholder.
   const needPhotos = places
     .filter((p) => isPlaceholderImage(p.image) && !photoTried.has(p.id))
@@ -131,13 +151,14 @@ export function useCityPlaces(
     enriching: false,
     checkingTrends: trendQuery.isFetching,
     trendMessage,
-    retryTrends: () => void trendQuery.refetch(),
+    trendGuides: trendReport?.guides ?? [],
+    trendsPaused: waiting,
+    canRetryTrends:
+      app.online && app.ai && !waiting && (!trendReport?.complete || trendQuery.isError),
+    retryTrends: () => {
+      if (Date.now() >= retryAt) void trendQuery.refetch();
+    },
     retryPlaces: () => void q.refetch(),
-    trendUnavailable:
-      wantsTrends &&
-      (!app.ai ||
-        (!trendQuery.isFetching && (!trendReport?.places.length || trendQuery.isError))) &&
-      !places.some((p) => trendFitsTrip(p.webTrend, window)),
     failed: q.isError,
     ai: app.ai,
   };

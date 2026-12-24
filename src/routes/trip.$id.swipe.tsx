@@ -5,7 +5,8 @@ import { PartyPopper, Heart, Shell } from "lucide-react";
 import { SwipeDeck } from "@/components/app/SwipeDeck";
 import { EmptyState, Page, PageHeader, Steps, pillButton } from "@/components/app/ui";
 import { Burst } from "@/components/app/whimsy";
-import { getPlace } from "@/data/registry";
+import { distinctPlaces, normalizeName } from "@/lib/place-identity";
+import { getCity, getPlace } from "@/data/registry";
 import { useCityPlaces } from "@/lib/hooks";
 import { recommend, type Rec } from "@/lib/recommend";
 import { useApp } from "@/lib/store";
@@ -25,14 +26,26 @@ function Swipe() {
   const [visible, setVisible] = useState<Rec[]>([]);
   const trip = getTrip(id);
   const bucketIds = useMemo(() => new Set(state.bucket.map((b) => b.refId)), [state.bucket]);
-  const { places, loading, checkingTrends, trendUnavailable, trendMessage, retryTrends, ai } =
-    useCityPlaces(trip?.cityId, trip, {
-      enrich: true,
-    });
-  const ranked = useMemo(
-    () => (trip ? recommend(trip, bucketIds, state.taste, places) : []),
-    [trip, bucketIds, state.taste, places],
-  );
+  const { places, loading, checkingTrends } = useCityPlaces(trip?.cityId, trip, {
+    enrich: true,
+  });
+  const ranked = useMemo(() => {
+    if (!trip) return [];
+    const cityName = normalizeName(getCity(trip.cityId)?.name ?? "");
+    const cards = recommend(trip, bucketIds, state.taste, places).filter(
+      (card) => normalizeName(card.place.name) !== cityName,
+    );
+    const excluded = [...trip.places.map((p) => p.placeId), ...trip.passed].flatMap(
+      (id) => getPlace(id) ?? [],
+    );
+    const keep = new Set(
+      distinctPlaces(
+        cards.map((card) => card.place),
+        excluded,
+      ),
+    );
+    return cards.filter((card) => keep.has(card.place));
+  }, [trip, bucketIds, state.taste, places]);
   // Keep the active card steady while new trend results can reorder the upcoming card.
   const recs = visible
     .slice(0, 1)
@@ -85,30 +98,14 @@ function Swipe() {
     <Page className="overflow-x-clip">
       <PageHeader
         title="Discover places you'll love."
-        subtitle={`${accepted} added · ${ranked.length} left to explore`}
+        subtitle={`${ranked.length} left to explore`}
         action={
           <span className="mt-1 rounded-full bg-primary px-3 py-1.5 text-sm font-extrabold text-primary-foreground">
-            <Heart className="h-4 w-4 fill-current" /> {accepted}
+            <Heart className="h-4 w-4 fill-current" /> {accepted} added
           </span>
         }
       />
       <Steps current={8} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
-      {checkingTrends && recs.length > 0 && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Checking seasonal attractions, cafés and recent traveler favorites…
-        </p>
-      )}
-      {trendUnavailable && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {trendMessage ||
-            "No recent trend evidence matched. Showing general recommendations instead."}
-          {ai && (
-            <button onClick={retryTrends} className="ml-2 underline">
-              Try again
-            </button>
-          )}
-        </p>
-      )}
       <div className="relative mt-5">
         <Burst trigger={burst} />
         {(loading || checkingTrends) && !recs.length ? (
@@ -137,10 +134,11 @@ function Swipe() {
           </EmptyState>
         )}
       </div>
-      <p className="mt-4 text-center text-xs text-muted-foreground">
-        Swipe right or tap the heart to add · swipe left or tap X to skip · arrow keys work too.
-        Picks get smarter with every swipe.
-      </p>
+      {!!recs.length && (
+        <p className="mt-4 text-center text-xs text-muted-foreground">
+          Swipe right to add or left to skip. You can also use the arrow keys.
+        </p>
+      )}
       <div className="mt-5 flex gap-3">
         <Link
           to="/trip/$id/must-visit"
