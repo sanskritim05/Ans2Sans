@@ -1,3 +1,4 @@
+import { placeFitsDay } from "@/lib/web-trends";
 import { addStops, placement } from "@/lib/add-stop";
 import { fmtMiles } from "@/lib/units";
 import { dayStops } from "@/lib/day-stops";
@@ -88,7 +89,7 @@ function TripMap() {
     ? cityPlaces
         .filter(
           (p) =>
-            (!p.eventDate || p.eventDate === day?.date) &&
+            (!day || placeFitsDay(p, day.date)) &&
             !inTrip.has(p.id) &&
             p.id !== anchor.id &&
             distanceKm(anchor, p) < 2.5,

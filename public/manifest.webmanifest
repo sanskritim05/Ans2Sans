@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Ans2Sans · Trip Planner",
+  "short_name": "Ans2Sans",
+  "description": "Plan a trip, travel together, and collect memories.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#f7f5ef",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "My trips", "url": "/trips" },
+    { "name": "Explore destinations", "url": "/explore" },
+    { "name": "Plan a trip", "url": "/create-trip" }
+  ]
+}

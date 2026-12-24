@@ -1,3 +1,4 @@
+import { TRIP_PLANNING_STEPS } from "@/lib/trip-status";
 import { addStops, placement } from "@/lib/add-stop";
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -218,7 +219,7 @@ function Review() {
   return (
     <Page>
       <PageHeader title="Review your places" subtitle={`${rows.length} places · ${days} days`} />
-      <Steps current={3} total={3} labels={["Must-visit places", "Discover more", "Review"]} />
+      <Steps current={9} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
       {(trip.group || trip.travelers > 1) && (
         <Link
           className={pillButton({ variant: "outline", className: "mt-4" })}
@@ -280,10 +281,13 @@ function Review() {
           </div>
         </div>
       )}
-      <MapView
-        className="mt-4 h-56"
-        stops={rows.map((r, i) => ({ place: r.place, n: i + 1, status: "selected" }))}
-      />
+      <details className="mt-4 rounded-2xl border bg-card p-4">
+        <summary className="cursor-pointer font-bold">Preview selected places on the map</summary>
+        <MapView
+          className="mt-3 h-56"
+          stops={rows.map((r, i) => ({ place: r.place, n: i + 1, status: "selected" }))}
+        />
+      </details>
 
       {!rows.length && (
         <div className="mt-6">
@@ -320,30 +324,35 @@ function Review() {
           Discover more
         </Link>
       </div>
-      <button
-        disabled={busy || (!existing && !rows.length)}
-        onClick={generate}
-        className={pillButton({ size: "lg", variant: "dark", className: "mt-6 w-full" })}
-      >
-        {busy ? (
-          <>
-            <Loader2 className="h-5 w-5 animate-spin" />
-            Building your days…
-          </>
-        ) : (
-          <>
-            <Sparkles className="h-5 w-5" />
-            {existing
-              ? additions.length
-                ? "Fit new places into my itinerary"
-                : "View itinerary"
-              : "Generate My Itinerary"}
-          </>
-        )}
-      </button>
-      <div className="mt-3">
-        <EstimateNote>Times, hours and costs are estimates.</EstimateNote>
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
+        <div className="mx-auto max-w-3xl">
+          <button
+            disabled={busy || (!existing && !rows.length)}
+            onClick={generate}
+            className={pillButton({ size: "lg", variant: "primary", className: "w-full" })}
+          >
+            {busy ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" />
+                Building your days…
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-5 w-5" />
+                {existing
+                  ? additions.length
+                    ? "Fit new places into my itinerary"
+                    : "View itinerary"
+                  : "Generate My Itinerary"}
+              </>
+            )}
+          </button>
+          <div className="mt-2">
+            <EstimateNote>Times, hours and costs are estimates.</EstimateNote>
+          </div>
+        </div>
       </div>
+      <div className="h-28" />
     </Page>
   );
 }

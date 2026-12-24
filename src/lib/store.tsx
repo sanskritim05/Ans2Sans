@@ -1,4 +1,5 @@
 import { reconcilePlaces } from "./place-identity";
+import { DEFAULT_BUDGET_SPLIT, normalizeBudgetSplit } from "./budget-split";
 import { refreshSavedDay } from "./itinerary";
 import {
   createContext,
@@ -108,6 +109,10 @@ function stripSamples(s: AppState): AppState {
         {
           ...t,
           accommodation: savedAccommodation(t.accommodation),
+          budgetSplit: normalizeBudgetSplit(
+            t.budgetSplit,
+            savedAccommodation(t.accommodation) === "own",
+          ),
           days: t.days.map((day) =>
             refreshSavedDay(
               day,
@@ -214,7 +219,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             next = { ...local, user: session.user };
           else next = { ...emptyState(), user: session.user, onboarded: true };
         } else {
-          next = local ? { ...local, user: null } : emptyState();
+          next =
+            local?.user?.id === "local" ? local : local ? { ...local, user: null } : emptyState();
         }
       } catch {
         // Server unreachable: keep working from this device's copy.
@@ -240,16 +246,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {
       if (!warned.current)
         toast.error(
-          "This device's storage is full, but your trips are still saved to your account.",
+          state.user?.id === "local"
+            ? "Device storage is full. Recent guest changes may not survive a reload."
+            : "Device storage is full. Recent changes require a successful account sync.",
         );
       warned.current = true;
     }
-    if (!state.user || state.user.id === "local" || !online) return;
+    if (!state.user || state.user.id === "local") {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      flush.current = null;
+      return;
+    }
     const snapshot = JSON.stringify(state);
     if (snapshot === lastSaved.current) return;
     const userId = state.user.id;
     markUnsynced(userId);
     if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (!online) {
+      saveTimer.current = null;
+      flush.current = null;
+      return;
+    }
     const save = () => {
       saveTimer.current = null;
       flush.current = null;
@@ -266,6 +284,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     flush.current = save;
     saveTimer.current = setTimeout(save, 1200);
   }, [state, online]);
+
+  // Revalidate the current session before resuming account sync after a connection loss.
+  useEffect(() => {
+    const offline = () => setOnline(false);
+    const reconnect = async () => {
+      try {
+        const session = await fetchSession();
+        if (!state?.user || state.user.id === "local" || session.user?.id === state.user.id) {
+          setOnline(true);
+          setAi(session.ai);
+          setAiModel(session.aiModel);
+        }
+      } catch {
+        setOnline(false);
+      }
+    };
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", reconnect);
+    return () => {
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", reconnect);
+    };
+  }, [state?.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leaving the page with a save still queued: send it right away.
   useEffect(() => {
@@ -311,10 +352,25 @@ export function useApp() {
       ...s,
       trips: s.trips.map((t) =>
         t.id === id
-          ? {
-              ...reconcilePlaces(fn(t), (id) => s.places[id] ?? getPlace(id)),
-              updatedAt: new Date().toISOString(),
-            }
+          ? (() => {
+              const next = reconcilePlaces(fn(t), (id) => s.places[id] ?? getPlace(id));
+              const restored =
+                t.accommodation === "own" && next.accommodation !== "own"
+                  ? {
+                      category: "Accommodation" as const,
+                      percent: DEFAULT_BUDGET_SPLIT.Accommodation,
+                    }
+                  : undefined;
+              return {
+                ...next,
+                budgetSplit: normalizeBudgetSplit(
+                  next.budgetSplit,
+                  next.accommodation === "own",
+                  restored,
+                ),
+                updatedAt: new Date().toISOString(),
+              };
+            })()
           : t,
       ),
     }));
@@ -361,6 +417,9 @@ export function useApp() {
         status: "draft",
         step: 7,
         confirmed: false,
+        ...(src.preparation
+          ? { preparation: src.preparation.map((item) => ({ ...item, done: false })) }
+          : {}),
         photos: [],
         expenses: [],
         scrapbook: null,
@@ -377,10 +436,24 @@ export function useApp() {
     /** Persist places/cities discovered at runtime so they survive reloads and sync to the account. */
     savePlaces: (list: Place[]) => {
       if (!list.length) return;
-      registerPlaces(list);
+      // Photo and AI lookups can finish after a trend refresh. Keep the newest
+      // evidence instead of replacing it with an older snapshot of the place.
+      const enriched = list.map((p) => {
+        const previous = getPlace(p.id);
+        const merged =
+          !p.discovery && previous?.trend && (!p.trend || previous.trend.through > p.trend.through)
+            ? { ...p, trend: previous.trend, popularity: previous.popularity ?? p.popularity ?? 0 }
+            : p;
+        return previous?.webTrend &&
+          !previous.webTrend.curatedUntil &&
+          (!merged.webTrend || previous.webTrend.checkedAt > merged.webTrend.checkedAt)
+          ? { ...merged, webTrend: previous.webTrend }
+          : merged;
+      });
+      registerPlaces(enriched);
       setState((s) => {
         const places = { ...s.places };
-        for (const p of list) places[p.id] = p;
+        for (const p of enriched) places[p.id] = p;
         return { ...s, places };
       });
     },
@@ -444,7 +517,7 @@ export function newDraftTrip(id: string, cityId = ""): Trip {
     budget: 2000,
     currency: "USD",
     budgetStyle: "moderate",
-    budgetSplit: { Accommodation: 40, Food: 25, Transportation: 15, Attractions: 20 },
+    budgetSplit: { ...DEFAULT_BUDGET_SPLIT },
     accommodation: "hotel",
     unavailableMonths: [],
     travelers: 1,

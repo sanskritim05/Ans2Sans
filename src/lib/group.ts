@@ -1,5 +1,6 @@
 import { mergeLedger } from "./expenses";
 import { reconcilePlaces } from "./place-identity";
+import { normalizeBudgetSplit } from "./budget-split";
 /**
  * Shared group trips. The server keeps one document per invite code; every member
  * pushes their edits and pulls everyone else's. Plan fields are last-writer-wins,
@@ -260,6 +261,10 @@ export function applyShared(local: Trip | undefined, shared: SharedTrip, version
         refreshSavedDay(day, (id) => places.get(id), plan.transport, plan.startHour),
       ),
       accommodation: savedAccommodation(plan.accommodation),
+      budgetSplit: normalizeBudgetSplit(
+        plan.budgetSplit,
+        savedAccommodation(plan.accommodation) === "own",
+      ),
       group: plan.group ? { ...plan.group, shared: true, version } : null,
       updatedAt: new Date().toISOString(),
     },

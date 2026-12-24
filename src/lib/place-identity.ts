@@ -1,3 +1,4 @@
+import { availabilityDatesLabel } from "./web-trends";
 import type { Place, Trip, TripPlace } from "./types";
 
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
@@ -27,7 +28,8 @@ export function sameStop(a: string, b: string, lookup: Lookup) {
   if (a === b) return true;
   const p = lookup(a),
     q = lookup(b);
-  if (!p || !q || p.eventDate !== q.eventDate || p.cityId !== q.cityId) return false;
+  if (!p || !q || availabilityDatesLabel(p) !== availabilityDatesLabel(q) || p.cityId !== q.cityId)
+    return false;
   const key = normalizeName(p.name);
   if (!key || key !== normalizeName(q.name)) return false;
   const number = (place: Place) =>

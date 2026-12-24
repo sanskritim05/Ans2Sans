@@ -5,7 +5,7 @@ import { matchesPlace } from "@/services/place-search";
 import { VenueResults } from "@/components/app/VenueResults";
 import { useVenues } from "@/lib/use-venues";
 import { toast } from "sonner";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Gem, Globe2, Heart, Loader2, MapPin, Search } from "lucide-react";
 import { useCitySearch, useOpenCity, useRegistry } from "@/lib/hooks";
@@ -45,6 +45,7 @@ function Explore() {
   const initial = Route.useSearch();
   const [q, setQ] = useState(initial.q ?? "");
   const [cat, setCat] = useState<Interest | null>(null);
+  useEffect(() => setQ(initial.q ?? ""), [initial.q]);
   const query = q.trim().toLowerCase();
   const app = useApp();
   useRegistry();
@@ -81,18 +82,39 @@ function Explore() {
 
   return (
     <Page wide>
-      <h1 className="text-4xl font-semibold tracking-tight">Explore</h1>
-      <p className="font-script text-xl text-muted-foreground">Find your next favorite place.</p>
-      <div className="relative mt-4">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search cities, stores, cafés and landmarks…"
-          aria-label="Search destinations"
-          className={`${inputCls} pl-12`}
-        />
+      <div className="rounded-[2rem] bg-sea-strong p-6 text-white sm:p-8">
+        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Explore the world</h1>
+        <p className="mt-2 text-sm text-white/85">
+          Find destinations, hidden gems, places to eat and things to do.
+        </p>
+        <div className="relative mt-5 max-w-3xl text-foreground">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search cities, stores, cafés and landmarks…"
+            aria-label="Search destinations"
+            className={`${inputCls} pl-12`}
+          />
+        </div>
       </div>
+      {!query && (
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs font-bold text-muted-foreground">Start with a city:</span>
+          {["Paris", "Kyoto", "New York", "Barcelona", "Singapore", "Rome"].map((city) => (
+            <button
+              key={city}
+              onClick={() => {
+                setQ(city);
+                setCat(null);
+              }}
+              className="rounded-full border bg-card px-3 py-2 text-xs font-bold hover:border-primary hover:text-primary"
+            >
+              {city}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="no-scrollbar -mx-5 mt-4 flex gap-2 overflow-x-auto px-5 pb-1">
         <Chip selected={!cat} onClick={() => setCat(null)}>
           All
@@ -104,10 +126,9 @@ function Explore() {
         ))}
       </div>
 
-      {(!query || /^(?:nyc |new york )?pop[ -]?ups?$/.test(query)) && (
-        <PopupBoard key={query} initialOpen={!!initial.popups || !!query} />
+      {(initial.popups || /^(?:nyc |new york )?pop[ -]?ups?$/.test(query)) && (
+        <PopupBoard key={query} initialOpen />
       )}
-      {!query && <FilmingBoard />}
       <VenueResults
         search={venues}
         initialAddress={q === initial.q ? initial.address : undefined}
@@ -220,7 +241,7 @@ function Explore() {
       {filteredCities.length > 0 && (
         <section className="mt-8">
           <SectionHeading
-            title={query ? "Cities you've explored" : "Recently explored"}
+            title={query ? "Matching destinations" : "Recently explored"}
             action={
               <Link
                 to="/bucket-list"
@@ -248,6 +269,13 @@ function Explore() {
         </section>
       )}
 
+      {!query && !cat && (
+        <section className="mt-8">
+          <SectionHeading title="More ways to explore" />
+          {!initial.popups && <PopupBoard />}
+          <FilmingBoard />
+        </section>
+      )}
       {!query && gems.length > 0 && (
         <section className="mt-10">
           <SectionHeading

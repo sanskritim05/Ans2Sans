@@ -1,3 +1,10 @@
+import {
+  BUDGET_CATEGORIES,
+  DEFAULT_BUDGET_SPLIT,
+  normalizeBudgetSplit,
+  splitBudgetAmount,
+} from "@/lib/budget-split";
+import { TRIP_PLANNING_STEPS } from "@/lib/trip-status";
 import { VenueResults } from "@/components/app/VenueResults";
 import { useVenues } from "@/lib/use-venues";
 import { toast } from "sonner";
@@ -90,7 +97,6 @@ export const Route = createFileRoute("/create-trip")({
   component: CreateTrip,
 });
 
-const LABELS = ["Destination", "Dates", "Budget", "Travelers", "Interests", "Preferences"];
 const CURRENCIES = ["USD", "EUR", "GBP", "JPY", "KRW", "CAD", "AUD"];
 
 function CreateTrip() {
@@ -111,7 +117,7 @@ function CreateTrip() {
     const id = app.uid("trip");
     const city = getCity(search.city);
     const t = newDraftTrip(id, city?.id ?? "");
-    t.interests = app.state.prefs.activities.slice(0, 5);
+    t.interests = [...app.state.prefs.activities];
     t.budgetStyle = app.state.prefs.budget;
     t.pace = app.state.prefs.pace;
     t.transport = app.state.prefs.transport[0] ?? "walk";
@@ -188,25 +194,31 @@ function CreateTrip() {
   return (
     <Page>
       <PageHeader
-        title={trip.status === "draft" ? "Plan a New Trip" : "Edit trip"}
+        title={trip.status === "draft" ? "Plan your trip" : "Edit trip"}
         subtitle={
           trip.status === "draft" ? "Draft saved automatically" : "Changes save automatically"
         }
         back={false}
         action={
-          <Link to="/trips" className={pillButton({ variant: "outline", size: "sm" })}>
-            Exit to My Trips
+          <Link
+            to="/trips"
+            aria-label="Exit to My Trips"
+            className={pillButton({ variant: "ghost", size: "sm" })}
+          >
+            Save &amp; exit
           </Link>
         }
       />
-      <Steps current={step} total={6} labels={LABELS} />
+      <div className="journal-card rounded-2xl p-4 sm:p-5">
+        <Steps current={step} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
+      </div>
       <div
         ref={stepPanel}
         key={step}
         tabIndex={-1}
         role="group"
-        aria-label={`Step ${step} of 6: ${LABELS[step - 1]}`}
-        className="page-enter mt-6 space-y-5 outline-none"
+        aria-label={`Step ${step} of ${TRIP_PLANNING_STEPS.length}: ${TRIP_PLANNING_STEPS[step - 1]}`}
+        className="journal-card page-enter mt-5 space-y-5 rounded-3xl p-4 outline-none sm:p-7"
       >
         {step === 1 && <StepDestination trip={trip} set={set} />}
         {step === 2 && <StepDates trip={trip} set={set} />}
@@ -214,13 +226,19 @@ function CreateTrip() {
         {step === 4 && <StepTravelers trip={trip} set={set} />}
         {step === 5 && (
           <>
-            <h2 className="text-2xl font-semibold">What are you into?</h2>
+            <h2 className="text-2xl font-semibold">What makes a trip for you?</h2>
             <p className="text-sm text-muted-foreground">We'll use these to recommend places.</p>
             <ChoiceCards
               options={INTEREST_CHOICES}
               value={trip.interests}
               onChange={(v) => set({ interests: v })}
             />
+            {trip.interests.includes("Trendy") && (
+              <p className="text-xs text-muted-foreground">
+                Trendy combines recent traveler recommendations with seasonal experiences that match
+                your exact dates. Live social media rankings aren't included.
+              </p>
+            )}
             <p className="text-xs font-bold text-muted-foreground">
               {trip.interests.length
                 ? `${trip.interests.length} picked`
@@ -230,7 +248,7 @@ function CreateTrip() {
         )}
         {step === 6 && <StepPrefs trip={trip} set={set} />}
       </div>
-      <div className="fixed inset-x-0 bottom-[calc(74px+env(safe-area-inset-bottom))] z-30 border-t bg-card/95 p-4 backdrop-blur lg:bottom-0 lg:left-64">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
         {step === 6 && !canNext && (
           <p role="status" className="mb-2 text-center text-sm">
             Choose at least one option under Getting around.
@@ -324,7 +342,7 @@ function StepDestination({ trip, set }: StepProps) {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search cities, stores, cafés or landmarks"
+          placeholder="Search a city or place"
           disabled={busy !== null}
           aria-label="Search destinations"
           className={`${inputCls} pl-12`}
@@ -334,6 +352,20 @@ function StepDestination({ trip, set }: StepProps) {
         <p role="status" className="text-sm text-muted-foreground">
           Type at least 2 characters to search, then select a city or place.
         </p>
+      )}
+      {!query && !list.length && !trip.cityId && (
+        <div className="flex flex-wrap items-center gap-2">
+          {["Paris", "New York", "Tokyo"].map((city) => (
+            <button
+              type="button"
+              key={city}
+              onClick={() => setQ(city)}
+              className="rounded-full border bg-background px-3 py-2 text-xs font-bold hover:border-primary"
+            >
+              {city}
+            </button>
+          ))}
+        </div>
       )}
       {query.length >= 2 && (
         <div className="rounded-3xl bg-card p-3 shadow-soft">
@@ -581,7 +613,8 @@ function StepDates({ trip, set }: StepProps) {
 
 function StepBudget({ trip, set }: StepProps) {
   const freeStay = trip.accommodation === "own";
-  const split = freeStay ? { ...trip.budgetSplit, Accommodation: 0 } : trip.budgetSplit;
+  const split = normalizeBudgetSplit(trip.budgetSplit, freeStay);
+  const allocations = splitBudgetAmount(trip.budget, split);
   const days = trip.startDate && trip.endDate ? tripLength(trip.startDate, trip.endDate) : 1;
   const planned = trip.days.length ? total(estimateBudget(trip)) : 0;
   const max = Math.max(5000, Math.ceil(Math.max(planned, trip.budget) / 1000) * 1000);
@@ -674,28 +707,67 @@ function StepBudget({ trip, set }: StepProps) {
       </div>
       <details className="rounded-3xl bg-card p-4 shadow-soft">
         <summary className="cursor-pointer font-bold">Split by category (optional)</summary>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Adjust any category. The others rebalance automatically.
+        </p>
+        <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
+          {BUDGET_CATEGORIES.map((key, i) => (
+            <span
+              key={key}
+              className={["bg-primary", "bg-sea", "bg-butter", "bg-lilac"][i]}
+              style={{ width: `${split[key]}%` }}
+            />
+          ))}
+        </div>
         <div className="mt-4 space-y-4">
-          {(Object.keys(trip.budgetSplit) as (keyof Trip["budgetSplit"])[]).map((k) => (
+          {BUDGET_CATEGORIES.map((k) => (
             <label key={k} className="block">
               <span className="flex justify-between text-sm font-bold">
                 <span>{k}</span>
                 <span>
-                  {split[k]}% · {money((trip.budget * split[k]) / 100, trip.currency)}
+                  {split[k]}% ·{" "}
+                  {money(allocations[k], trip.currency, allocations[k] % 1 === 0 ? 0 : 2)}
                 </span>
               </span>
               <input
                 type="range"
                 min={0}
-                max={80}
+                max={100}
+                step={1}
+                aria-label={`${k} budget percentage`}
                 disabled={freeStay && k === "Accommodation"}
                 value={split[k]}
                 onChange={(e) =>
-                  set({ budgetSplit: { ...trip.budgetSplit, [k]: Number(e.target.value) } })
+                  set({
+                    budgetSplit: normalizeBudgetSplit(split, freeStay, {
+                      category: k,
+                      percent: Number(e.target.value),
+                    }),
+                  })
                 }
                 className="w-full accent-primary"
               />
             </label>
           ))}
+        </div>
+        {freeStay && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Own place is free, so your accommodation share is 0%.
+          </p>
+        )}
+        <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3">
+          <p className="text-sm font-bold text-sea-strong">
+            Total allocated: {Object.values(split).reduce((a, b) => a + b, 0)}%
+          </p>
+          <button
+            type="button"
+            className="text-xs font-bold text-primary underline"
+            onClick={() =>
+              set({ budgetSplit: normalizeBudgetSplit(DEFAULT_BUDGET_SPLIT, freeStay) })
+            }
+          >
+            Reset split
+          </button>
         </div>
       </details>
     </>
@@ -808,7 +880,8 @@ function StepPrefs({ trip, set }: StepProps) {
       </div>
       <Group title="Getting around">
         <p className="mb-3 text-sm text-muted-foreground">
-          Pick as many as you like. The map suggests routes from your choices.
+          Select every way you might get around. You can switch between these options on the trip
+          map.
         </p>
         <ChoiceCards
           options={TRANSPORT_CHOICES}
@@ -823,9 +896,11 @@ function StepPrefs({ trip, set }: StepProps) {
           }
         />
         {modes.length > 1 && (
-          <div className="mt-4">
-            <Field label="Default for travel times and costs">
+          <div className="mt-4 rounded-2xl border bg-card p-4">
+            <Field label="Main transport for itinerary estimates">
               <select
+                aria-label="Main transport for itinerary estimates"
+                aria-describedby="transport-estimate-explanation"
                 className={inputCls}
                 value={trip.transport}
                 onChange={(e) => set({ transport: e.target.value as Mode })}
@@ -839,7 +914,28 @@ function StepPrefs({ trip, set }: StepProps) {
                 )}
               </select>
             </Field>
+            <p
+              id="transport-estimate-explanation"
+              className="mt-2 text-xs leading-relaxed text-muted-foreground"
+            >
+              We'll use this option to calculate the travel time between your planned stops and
+              estimated transportation costs. Your other selected options will still be available on
+              the map.
+            </p>
+            <p className="mt-2 text-xs font-semibold text-sea-strong">
+              Currently using{" "}
+              {TRANSPORT_CHOICES.find((option) => option.value === trip.transport)?.label ??
+                "Walking"}{" "}
+              for estimates.
+            </p>
           </div>
+        )}
+        {modes.length === 1 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Your itinerary uses{" "}
+            {TRANSPORT_CHOICES.find((option) => option.value === modes[0])?.label.toLowerCase()} to
+            estimate travel time and transportation cost.
+          </p>
         )}
       </Group>
       <Group title="Food needs">

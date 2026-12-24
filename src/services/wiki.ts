@@ -1,3 +1,4 @@
+import { trendFromPageviews } from "@/lib/trends";
 /**
  * Open-data place discovery backed by Wikipedia (free, keyless, CORS-enabled).
  *
@@ -320,6 +321,7 @@ function toPlace(p: WikiPage, cityId: string, rule: Rule): Place | null {
   const c = p.coordinates?.[0];
   if (!c) return null;
   const pop = views(p);
+  const trend = trendFromPageviews(p.pageviews);
   // Very popular paid sights tend to have pricier tickets.
   const cost = rule.cost > 0 && pop > 20000 ? Math.round(rule.cost * 1.8) : rule.cost;
   return {
@@ -341,6 +343,7 @@ function toPlace(p: WikiPage, cityId: string, rule: Rule): Place | null {
     close: rule.close,
     tags: [...rule.tags],
     popularity: pop,
+    ...(trend ? { trend } : {}),
     indoor: rule.indoor,
     ...(pickFunFact(p.extract) ? { funFact: pickFunFact(p.extract)! } : {}),
     source: "wiki",
@@ -538,6 +541,7 @@ export async function resolveTitles(titles: string[], signal?: AbortSignal) {
     get(title: string) {
       const p = find(title);
       if (!p) return null;
+      const trend = trendFromPageviews(p.pageviews);
       return {
         title: p.title,
         pageid: p.pageid,
@@ -547,6 +551,7 @@ export async function resolveTitles(titles: string[], signal?: AbortSignal) {
         description: p.description,
         extract: p.extract,
         popularity: views(p),
+        ...(trend ? { trend } : {}),
       };
     },
   };

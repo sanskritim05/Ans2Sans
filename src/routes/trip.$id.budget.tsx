@@ -223,16 +223,17 @@ function Budget() {
     <Page>
       <PageHeader
         title="Budget"
+        back={false}
         subtitle={trip.name}
         action={
           <button onClick={() => startExpense()} className={pillButton({ size: "sm" })}>
             <Plus className="h-4 w-4" />
-            Expense
+            Add expense
           </button>
         }
       />
       <Card>
-        <div className="flex items-center gap-5">
+        <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-5">
           <div
             className="relative h-28 w-28 shrink-0 rounded-full"
             style={{
@@ -245,7 +246,7 @@ function Budget() {
               <span className="font-display text-lg font-semibold">{Math.round(pct)}%</span>
             </div>
           </div>
-          <div className="grid flex-1 grid-cols-2 gap-3 text-sm">
+          <div className="grid w-full flex-1 grid-cols-2 gap-3 text-sm">
             <div>
               <p className="text-xs font-bold text-muted-foreground">Total budget</p>
               <p className="font-display text-xl font-semibold">
@@ -370,44 +371,6 @@ function Budget() {
       )}
 
       <Card className="mt-4">
-        <p className="mb-2 font-bold">Where you're staying</p>
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(STAY) as Accommodation[]).map((k) => (
-            <Chip
-              key={k}
-              selected={(trip.accommodation ?? "hotel") === k}
-              onClick={() => updateTrip(id, (t) => ({ ...t, accommodation: k }))}
-            >
-              {STAY[k].label}
-              {k === "own" && ` · ${money(0, trip.currency)}`}
-            </Chip>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Estimated stay: {money(est.Accommodation, trip.currency)} for {trip.travelers} traveler
-          {trip.travelers > 1 ? "s" : ""}.
-        </p>
-      </Card>
-
-      {perDay.length > 0 && (
-        <Card className="mt-4">
-          <p className="mb-3 font-bold">Estimated cost per day</p>
-          <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-            {perDay.map((v, i) => (
-              <li key={i} className="rounded-2xl bg-secondary p-2 text-center">
-                <span className="block text-[11px] font-bold text-muted-foreground">
-                  Day {i + 1}
-                </span>
-                <span className="font-display text-lg font-semibold">
-                  {money(v, trip.currency)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <Card className="mt-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="font-bold">By category</p>
           <button
@@ -451,26 +414,6 @@ function Budget() {
             " Spending includes your private expenses and the full amount of shared bills."}
         </p>
       </Card>
-
-      {daily.length > 0 && (
-        <Card className="mt-4">
-          <p className="mb-3 font-bold">Daily spending</p>
-          <div className="flex h-36 items-end gap-2">
-            {daily.map((x, i) => (
-              <div key={x.d} className="flex flex-1 flex-col items-center gap-1">
-                <span className="text-[10px] font-bold">
-                  {x.v ? money(x.v, trip.currency) : ""}
-                </span>
-                <div
-                  className="w-full rounded-t-xl bg-primary transition-all"
-                  style={{ height: `${(x.v / maxDay) * 100}px`, minHeight: 4 }}
-                />
-                <span className="text-[10px] font-bold text-muted-foreground">D{i + 1}</span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
 
       <Card className="mt-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -615,6 +558,68 @@ function Budget() {
             })}
         </ul>
       </section>
+      <details className="mt-6 rounded-2xl border bg-card p-4">
+        <summary className="cursor-pointer font-bold">
+          Spending breakdown &amp; stay preferences
+        </summary>
+        <Card className="mt-4">
+          <p className="mb-2 font-bold">Where you're staying</p>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(STAY) as Accommodation[]).map((k) => (
+              <Chip
+                key={k}
+                selected={(trip.accommodation ?? "hotel") === k}
+                onClick={() => updateTrip(id, (t) => ({ ...t, accommodation: k }))}
+              >
+                {STAY[k].label}
+                {k === "own" && ` · ${money(0, trip.currency)}`}
+              </Chip>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Estimated stay: {money(est.Accommodation, trip.currency)} for {trip.travelers} traveler
+            {trip.travelers > 1 ? "s" : ""}.
+          </p>
+        </Card>
+
+        {perDay.length > 0 && (
+          <Card className="mt-4">
+            <p className="mb-3 font-bold">Estimated cost per day</p>
+            <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+              {perDay.map((v, i) => (
+                <li key={i} className="rounded-2xl bg-secondary p-2 text-center">
+                  <span className="block text-[11px] font-bold text-muted-foreground">
+                    Day {i + 1}
+                  </span>
+                  <span className="font-display text-lg font-semibold">
+                    {money(v, trip.currency)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {daily.length > 0 && (
+          <Card className="mt-4">
+            <p className="mb-3 font-bold">Daily spending</p>
+            <div className="flex h-36 items-end gap-2">
+              {daily.map((x, i) => (
+                <div key={x.d} className="flex flex-1 flex-col items-center gap-1">
+                  <span className="text-[10px] font-bold">
+                    {x.v ? money(x.v, trip.currency) : ""}
+                  </span>
+                  <div
+                    className="w-full rounded-t-xl bg-primary transition-all"
+                    style={{ height: `${(x.v / maxDay) * 100}px`, minHeight: 4 }}
+                  />
+                  <span className="text-[10px] font-bold text-muted-foreground">D{i + 1}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+      </details>
       <div className="mt-4">
         <EstimateNote>
           Estimates use your itinerary and selected stay. Actual expenses are what you log.

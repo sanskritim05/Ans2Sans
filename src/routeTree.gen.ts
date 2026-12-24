@@ -35,6 +35,7 @@ import { Route as TripIdGroupRouteImport } from './routes/trip.$id.group'
 import { Route as TripIdItineraryRouteImport } from './routes/trip.$id.itinerary'
 import { Route as TripIdMapRouteImport } from './routes/trip.$id.map'
 import { Route as TripIdMustVisitRouteImport } from './routes/trip.$id.must-visit'
+import { Route as TripIdPrepareRouteImport } from './routes/trip.$id.prepare'
 import { Route as TripIdReviewRouteImport } from './routes/trip.$id.review'
 import { Route as TripIdScrapbookRouteImport } from './routes/trip.$id.scrapbook'
 import { Route as TripIdSwipeRouteImport } from './routes/trip.$id.swipe'
@@ -169,6 +170,11 @@ const TripIdMustVisitRoute = TripIdMustVisitRouteImport.update({
   path: '/trip/$id/must-visit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TripIdPrepareRoute = TripIdPrepareRouteImport.update({
+  id: '/trip/$id/prepare',
+  path: '/trip/$id/prepare',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TripIdReviewRoute = TripIdReviewRouteImport.update({
   id: '/trip/$id/review',
   path: '/trip/$id/review',
@@ -212,6 +218,7 @@ export interface FileRoutesByFullPath {
   '/trip/$id/itinerary': typeof TripIdItineraryRoute
   '/trip/$id/map': typeof TripIdMapRoute
   '/trip/$id/must-visit': typeof TripIdMustVisitRoute
+  '/trip/$id/prepare': typeof TripIdPrepareRoute
   '/trip/$id/review': typeof TripIdReviewRoute
   '/trip/$id/scrapbook': typeof TripIdScrapbookRoute
   '/trip/$id/swipe': typeof TripIdSwipeRoute
@@ -243,6 +250,7 @@ export interface FileRoutesByTo {
   '/trip/$id/itinerary': typeof TripIdItineraryRoute
   '/trip/$id/map': typeof TripIdMapRoute
   '/trip/$id/must-visit': typeof TripIdMustVisitRoute
+  '/trip/$id/prepare': typeof TripIdPrepareRoute
   '/trip/$id/review': typeof TripIdReviewRoute
   '/trip/$id/scrapbook': typeof TripIdScrapbookRoute
   '/trip/$id/swipe': typeof TripIdSwipeRoute
@@ -275,6 +283,7 @@ export interface FileRoutesById {
   '/trip/$id/itinerary': typeof TripIdItineraryRoute
   '/trip/$id/map': typeof TripIdMapRoute
   '/trip/$id/must-visit': typeof TripIdMustVisitRoute
+  '/trip/$id/prepare': typeof TripIdPrepareRoute
   '/trip/$id/review': typeof TripIdReviewRoute
   '/trip/$id/scrapbook': typeof TripIdScrapbookRoute
   '/trip/$id/swipe': typeof TripIdSwipeRoute
@@ -308,6 +317,7 @@ export interface FileRouteTypes {
     | '/trip/$id/itinerary'
     | '/trip/$id/map'
     | '/trip/$id/must-visit'
+    | '/trip/$id/prepare'
     | '/trip/$id/review'
     | '/trip/$id/scrapbook'
     | '/trip/$id/swipe'
@@ -339,6 +349,7 @@ export interface FileRouteTypes {
     | '/trip/$id/itinerary'
     | '/trip/$id/map'
     | '/trip/$id/must-visit'
+    | '/trip/$id/prepare'
     | '/trip/$id/review'
     | '/trip/$id/scrapbook'
     | '/trip/$id/swipe'
@@ -370,6 +381,7 @@ export interface FileRouteTypes {
     | '/trip/$id/itinerary'
     | '/trip/$id/map'
     | '/trip/$id/must-visit'
+    | '/trip/$id/prepare'
     | '/trip/$id/review'
     | '/trip/$id/scrapbook'
     | '/trip/$id/swipe'
@@ -402,6 +414,7 @@ export interface RootRouteChildren {
   TripIdItineraryRoute: typeof TripIdItineraryRoute
   TripIdMapRoute: typeof TripIdMapRoute
   TripIdMustVisitRoute: typeof TripIdMustVisitRoute
+  TripIdPrepareRoute: typeof TripIdPrepareRoute
   TripIdReviewRoute: typeof TripIdReviewRoute
   TripIdScrapbookRoute: typeof TripIdScrapbookRoute
   TripIdSwipeRoute: typeof TripIdSwipeRoute
@@ -591,6 +604,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TripIdMustVisitRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/trip/$id/prepare': {
+      id: '/trip/$id/prepare'
+      path: '/trip/$id/prepare'
+      fullPath: '/trip/$id/prepare'
+      preLoaderRoute: typeof TripIdPrepareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/trip/$id/review': {
       id: '/trip/$id/review'
       path: '/trip/$id/review'
@@ -642,6 +662,7 @@ const rootRouteChildren: RootRouteChildren = {
   TripIdItineraryRoute: TripIdItineraryRoute,
   TripIdMapRoute: TripIdMapRoute,
   TripIdMustVisitRoute: TripIdMustVisitRoute,
+  TripIdPrepareRoute: TripIdPrepareRoute,
   TripIdReviewRoute: TripIdReviewRoute,
   TripIdScrapbookRoute: TripIdScrapbookRoute,
   TripIdSwipeRoute: TripIdSwipeRoute,

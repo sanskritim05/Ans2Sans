@@ -1,3 +1,4 @@
+import { hasSpecificDates, availabilityDatesLabel } from "./web-trends";
 import { sameStop, reconcilePlaces } from "./place-identity";
 import { fmtTime, formatShort } from "./dates";
 import { findStopSlot, type Lookup } from "./itinerary";
@@ -19,6 +20,8 @@ export function bestSlot(trip: Trip, place: Place, lookup: Lookup, options: Opti
 }
 
 export function slotReason(place: Place, date?: string) {
+  if (!place.eventDate && hasSpecificDates(place))
+    return `Needs an open slot during ${availabilityDatesLabel(place)}.`;
   return place.eventDate
     ? `Needs an open slot on ${formatShort(place.eventDate)}.`
     : `Needs ${place.duration} min plus travel during opening hours${date ? " on " + formatShort(date) : ""}.`;

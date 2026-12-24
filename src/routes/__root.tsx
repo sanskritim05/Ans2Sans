@@ -8,10 +8,11 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { StoreProvider } from "../lib/store";
+import { useInstallPromptCapture } from "@/lib/install-prompt";
 import { AppShell } from "../components/app/AppShell";
 import { Toaster } from "@/components/app/Toaster";
 import { Logo } from "../components/app/Logo";
@@ -78,9 +79,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "Ans2Sans · AI Trip Planner" },
-      { name: "theme-color", content: "#72243A" },
+      { name: "theme-color", content: "#f7f5ef" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       {
         name: "description",
         content:
@@ -101,12 +104,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/flight-icon.svg", type: "image/svg+xml" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,500..600,0..100,0..1;1,9..144,500..600,0..100,0..1&family=Nunito:wght@400;600;700;800;900&display=swap",
-      },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
     ],
   }),
   shellComponent: RootShell,
@@ -131,6 +130,11 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useInstallPromptCapture();
+  useEffect(() => {
+    if (import.meta.env.PROD && "serviceWorker" in navigator)
+      void navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -144,7 +148,7 @@ function RootComponent() {
         position="top-center"
         richColors
         toastOptions={{
-          style: { borderRadius: "1.25rem", fontFamily: "Nunito, sans-serif", fontWeight: 700 },
+          style: { borderRadius: "1.25rem", fontFamily: "DM Sans, sans-serif", fontWeight: 700 },
         }}
       />
     </QueryClientProvider>
