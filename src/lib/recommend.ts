@@ -1,8 +1,16 @@
 import { cityPlaces, getPlace } from "@/data/registry";
 import { distanceKm } from "./itinerary";
 import type { Place, Trip } from "./types";
+import { isDiscoveryCandidate } from "./discovery";
+import { trendFitsTrip, webTrendScore, placeFitsTripDates } from "./web-trends";
 
-export type Rec = { place: Place; score: number; reasons: string[]; nearestKm: number | null };
+export type Rec = {
+  place: Place;
+  score: number;
+  reasons: string[];
+  nearestKm: number | null;
+  trending?: boolean;
+};
 
 const DIET_WORDS: Record<string, RegExp> = {
   Vegetarian: /vegetarian|veggie|plant/i,
@@ -40,21 +48,32 @@ export function recommend(
     .filter((c) => trip.places.find((p) => p.placeId === c.id)?.source === "swipe")
     .map((c) => c);
 
+  const wantsTrendy = trip.interests.includes("Trendy");
   return candidates
     .filter(
       (p) =>
+        (isDiscoveryCandidate(p) || bucketIds.has(p.id)) &&
         !excluded.has(p.id) &&
-        (!p.eventDate || (p.eventDate >= trip.startDate && p.eventDate <= trip.endDate)),
+        placeFitsTripDates(p, trip),
     )
     .map((place) => {
       const reasons: string[] = [];
       let score = 0;
-      const matches = place.tags.filter((t) => trip.interests.includes(t));
+      const matches = place.tags.filter((t) => t !== "Trendy" && trip.interests.includes(t));
+      const trending = wantsTrendy && trendFitsTrip(place.webTrend, trip);
       if (matches.length) {
         score += matches.length * 3;
         reasons.push(`Matches your love of ${matches.join(" & ").toLowerCase()}`);
       }
-      const learned = [...place.tags, place.category].reduce((s, k) => s + (taste[k] ?? 0), 0);
+      if (trending) {
+        score += 8 + webTrendScore(place, trip) / 5;
+        reasons.unshift(place.webTrend!.reason);
+      }
+      const learned = [
+        ...place.tags.filter((t) => t !== "Trendy"),
+        ...(trending ? ["Trendy"] : []),
+        place.category,
+      ].reduce((s, k) => s + (taste[k] ?? 0), 0);
       if (learned > 1.5) {
         const twin = likedNames.find(
           (l) => l.category === place.category || l.tags.some((t) => place.tags.includes(t)),
@@ -86,7 +105,7 @@ export function recommend(
           reasons.push(`${ok.join(" & ")}-friendly`);
         }
       }
-      if (place.cost === 0) {
+      if (place.cost === 0 && (!place.discovery || place.discovery.costBasis === "free")) {
         score += 1;
         reasons.push("Free to visit");
       } else if (place.cost > perPersonDaily * 0.5) score -= 2;
@@ -98,9 +117,14 @@ export function recommend(
         reasons.push(
           place.popularity && place.popularity > 5000
             ? "One of the city's most-loved sights"
-            : `A local favorite ${place.category === "Food" ? "spot to eat" : "worth a look"}`,
+            : `Mapped ${place.category.toLowerCase()} near your destination`,
         );
-      return { place, score, reasons, nearestKm };
+      return { place, score, reasons, nearestKm, trending };
     })
-    .sort((a, b) => b.score - a.score || a.place.id.localeCompare(b.place.id));
+    .sort(
+      (a, b) =>
+        Number(!!b.trending) - Number(!!a.trending) ||
+        b.score - a.score ||
+        a.place.id.localeCompare(b.place.id),
+    );
 }

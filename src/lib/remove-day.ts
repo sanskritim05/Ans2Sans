@@ -1,3 +1,4 @@
+import { placeFitsDay, availabilityDatesLabel } from "./web-trends";
 import { addDays, formatShort } from "./dates";
 import { layoutDay, type Lookup } from "./itinerary";
 import type { Trip } from "./types";
@@ -19,9 +20,12 @@ export function removeDay(trip: Trip, date: string, lookup: Lookup): Trip {
     const nextDate = addDays(day.date, -1);
     const retained = day.activities.filter((a) => {
       if (!a.placeId) return true;
-      const eventDate = lookup(a.placeId)?.eventDate;
-      if (!eventDate || eventDate === nextDate) return true;
-      displaced.set(a.placeId, `This event is only available on ${formatShort(eventDate)}.`);
+      const place = lookup(a.placeId);
+      if (!place || placeFitsDay(place, nextDate)) return true;
+      displaced.set(
+        a.placeId,
+        `This event is only available during ${availabilityDatesLabel(place)}.`,
+      );
       return false;
     });
     const activities =

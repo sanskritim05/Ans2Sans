@@ -1,3 +1,4 @@
+import { placeCostLabel } from "@/lib/discovery";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -143,7 +144,7 @@ export function PlaceRow({
           </span>
           <span className="flex items-center gap-0.5">
             <Wallet className="h-3 w-3" />
-            {place.cost ? `~${money(place.cost)}` : "Free"}
+            {placeCostLabel(place, money)}
           </span>
           {place.eventDate && (
             <span className="text-primary">Pop-up · {formatShort(place.eventDate)}</span>
@@ -251,14 +252,14 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
           ? "capsule"
           : "itinerary";
   return (
-    <article className="overflow-hidden rounded-3xl bg-card shadow-soft transition-shadow hover:shadow-lift">
-      <div className="travel-gradient relative h-36">
+    <article className="journal-card group overflow-hidden rounded-3xl transition-shadow hover:shadow-lift">
+      <div className="travel-gradient relative h-44 overflow-hidden sm:h-48">
         {city && (
           <img
             src={city.image}
             alt={city.name}
             loading="lazy"
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
         )}
         <div className="photo-fade absolute inset-0" />
@@ -306,7 +307,7 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
           <TripLink
             trip={trip}
             view={view}
-            className={pillButton({ size: "sm", variant: phase === "draft" ? "soft" : "primary" })}
+            className={pillButton({ size: "sm", variant: "primary" })}
           >
             {phase === "draft"
               ? "Continue Planning"
@@ -314,7 +315,7 @@ export function TripCard({ trip, actions }: { trip: Trip; actions?: React.ReactN
                 ? "Continue Exploring"
                 : phase === "past"
                   ? "View Memories"
-                  : "View Trip"}
+                  : "View itinerary"}
           </TripLink>
           {actions}
         </div>

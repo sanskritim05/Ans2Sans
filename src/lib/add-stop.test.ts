@@ -3,7 +3,7 @@ import { addStops, placement } from "./add-stop";
 import { newDraftTrip } from "./store";
 import { TEST_PLACES } from "./test-fixtures";
 import type { Activity, Place, Trip } from "./types";
-import { findStopSlot, travelMinutes } from "./itinerary";
+import { generateItinerary, findStopSlot, travelMinutes } from "./itinerary";
 
 const place = (id: string, lat: number): Place => ({
   ...TEST_PLACES[0]!,
@@ -93,4 +93,40 @@ it("keeps both collaborators’ additions and protects the latest schedule from 
   expect(result.days[0]!.activities.at(-1)?.start).toBe(680);
   expect(rebaseAdditions(base, share(trip), []).days).toEqual(first.days);
   expect(addedStopIds(first, trip)).toBeUndefined();
+});
+
+it("keeps a seasonal listing distinct from its host and respects its dates on new and existing plans", () => {
+  const event: Place = {
+    ...a,
+    id: "web-event-market",
+    webTrend: {
+      signal: "seasonal",
+      reason: "Market",
+      checkedAt: date,
+      activeFrom: trip.endDate,
+      activeThrough: trip.endDate,
+      sources: [],
+      newOrSeasonal: true,
+    },
+  };
+  const resolve = (id: string) => (id === event.id ? event : lookup(id));
+  const next = addStops(trip, [{ ...pick, place: event }], resolve);
+  expect(next.days[0]).toEqual(trip.days[0]);
+  expect(placement(next, event.id)).toMatch(/Day 2/);
+  const wrongDay = addStops(trip, [{ ...pick, place: event }], resolve, { date });
+  expect(wrongDay.days).toEqual(trip.days);
+  expect(wrongDay.unscheduled[0]?.reason).toContain(trip.endDate);
+  const generated = generateItinerary({
+    startDate: date,
+    endDate: trip.endDate,
+    selected: [a, event].map((p) => ({ placeId: p.id, priority: true, source: "must" })),
+    lookup: resolve,
+    pace: "packed",
+    mode: "walk",
+    startHour: 9,
+  });
+  expect(generated.days.map((day) => day.activities.map((stop) => stop.placeId))).toEqual([
+    [a.id],
+    [event.id],
+  ]);
 });

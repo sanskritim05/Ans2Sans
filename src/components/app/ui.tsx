@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronLeft, Info, X } from "lucide-react";
@@ -49,7 +49,7 @@ export function SectionHeading({
         <h2 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
           {title} {icon && <span className="text-sea">{icon}</span>}
         </h2>
-        {subtitle && <p className="mt-0.5 font-script text-xl text-muted-foreground">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -287,8 +287,8 @@ export function Page({
   return (
     <main
       className={cn(
-        "page-enter mx-auto w-full px-5 pb-32 pt-5 lg:pb-12 lg:pt-8",
-        wide ? "max-w-5xl" : "max-w-3xl",
+        "app-page page-enter mx-auto w-full px-5 pt-5 sm:px-6 lg:px-8 lg:pt-8",
+        wide ? "max-w-[88rem]" : "max-w-4xl",
         className,
       )}
     >
@@ -298,7 +298,7 @@ export function Page({
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-3xl bg-card p-5 shadow-soft", className)}>{children}</div>;
+  return <div className={cn("journal-card rounded-3xl p-5", className)}>{children}</div>;
 }
 
 export function EstimateNote({ children }: { children: ReactNode }) {
@@ -320,12 +320,47 @@ export function Modal({
   title: string;
   children: ReactNode;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panel.current?.focus();
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+      if (e.key !== "Tab" || !panel.current) return;
+      const list = Array.from(
+        panel.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+        ),
+      );
+      const first = list[0],
+        last = list.at(-1);
+      if (!first || !last) {
+        e.preventDefault();
+        return;
+      }
+      if (
+        e.shiftKey &&
+        (document.activeElement === first || document.activeElement === panel.current)
+      ) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener("keydown", k);
-    return () => document.removeEventListener("keydown", k);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener("keydown", k);
+      document.body.style.overflow = overflow;
+      previous?.focus();
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div
@@ -336,10 +371,15 @@ export function Modal({
     >
       <button
         aria-label="Close"
+        tabIndex={-1}
         className="absolute inset-0 bg-overlay/40 backdrop-blur-sm animate-in fade-in"
         onClick={onClose}
       />
-      <div className="relative max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-card p-5 shadow-lift animate-in slide-in-from-bottom-6 sm:rounded-3xl">
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className="relative outline-none max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-lift animate-in slide-in-from-bottom-6 sm:rounded-3xl"
+      >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold">{title}</h2>
           <button
@@ -410,14 +450,18 @@ export function Toggle({
   );
 }
 
-export function money(n: number, currency = "USD") {
+export function money(
+  n: number,
+  currency = "USD",
+  maximumFractionDigits = Number.isInteger(n) ? 0 : 2,
+) {
   try {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
-      maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
+      maximumFractionDigits,
     }).format(n);
   } catch {
-    return `$${Math.round(n)}`;
+    return `$${n.toFixed(maximumFractionDigits)}`;
   }
 }

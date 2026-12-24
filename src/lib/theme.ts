@@ -1,8 +1,8 @@
 // Shared by Tailwind, SVG artwork and map markers.
-const ink = "#352f27";
-const paper = "#fffdf7";
-const olive = "#5E5C2D";
-const sage = "#999A57";
+const ink = "#292e29";
+const paper = "#fffefa";
+const olive = "#54674e";
+const sage = "#9ca98b";
 const orange = "#FC9C51";
 const apricot = "#FEC67C";
 const sand = "#EADFC6";
@@ -11,7 +11,7 @@ const mauve = "#A16A84";
 const wine = "#72243A";
 
 export const palette = {
-  background: "#faf7ee",
+  background: "#f7f5ef",
   foreground: ink,
   card: paper,
   "card-foreground": ink,
@@ -21,23 +21,23 @@ export const palette = {
   "primary-strong": wine,
   "primary-foreground": paper,
   "primary-soft": "#f3e2e5",
-  secondary: "#f2ebdb",
+  secondary: "#efede5",
   "secondary-foreground": ink,
   sea: olive,
-  "sea-strong": "#484823",
-  "sea-soft": "#e9ead2",
+  "sea-strong": "#344a39",
+  "sea-soft": "#e5ece0",
   peach: "#fce1c5",
   lilac: "#eddee7",
   mint: "#dfe8eb",
   butter: apricot,
-  muted: "#f2eddf",
-  "muted-foreground": "#655d52",
+  muted: "#eeece4",
+  "muted-foreground": "#676e64",
   accent: sand,
   "accent-foreground": ink,
   destructive: "#982f30",
   "destructive-foreground": paper,
-  border: "#dfd7c5",
-  input: "#cfc5b0",
+  border: "#e3e2d8",
+  input: "#d3d4ca",
   ring: wine,
   overlay: "#28241d",
   "on-photo": paper,
@@ -57,14 +57,14 @@ export const palette = {
 export type PaletteColor = keyof typeof palette;
 
 export const fonts = {
-  sans: '"Nunito", ui-sans-serif, system-ui, sans-serif',
+  sans: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
   display: '"Fraunces", Georgia, serif',
   script: '"Caveat", cursive',
 };
 
 export const shadows = {
-  soft: "0 8px 22px -12px rgb(64 44 25 / 0.24)",
-  lift: "0 20px 44px -18px rgb(64 44 25 / 0.27)",
+  soft: "0 2px 4px rgb(31 45 34 / 0.04), 0 10px 28px -18px rgb(31 45 34 / 0.25)",
+  lift: "0 18px 42px -17px rgb(31 45 34 / 0.28)",
 };
 
 /** Rounded corners, all based on a soft 0.8rem. */

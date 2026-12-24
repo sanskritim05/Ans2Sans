@@ -1,3 +1,4 @@
+import { placeFitsDay } from "@/lib/web-trends";
 import { cityPlaces, getCity, getPlace } from "@/data/registry";
 import { legCost } from "@/services/routing";
 import { dayStops } from "./day-stops";
@@ -89,7 +90,7 @@ export function cheaperOptions(trip: Trip): Saving[] {
       if (priority) return;
       const to = findAlternatives(
         from,
-        pool.filter((p) => !used.has(p.id)),
+        pool.filter((p) => !used.has(p.id) && placeFitsDay(p, d.date)),
         { cheaper: true, limit: 1 },
       )[0];
       if (!to) return;

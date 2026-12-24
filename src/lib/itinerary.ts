@@ -1,3 +1,4 @@
+import { placeFitsDay, hasSpecificDates, availabilityDatesLabel } from "./web-trends";
 import { distanceKm, sameStop, uniquePicks } from "./place-identity";
 export { distanceKm } from "./place-identity";
 import { crowdAt } from "./crowds";
@@ -240,7 +241,7 @@ function retryPlace(days: Day[], place: Place, input: GenerateInput, cap: number
   let best: { score: number; day: Day; items: Activity[] } | undefined;
   const food = (a: Activity | undefined) => !!a?.placeId && lookup(a.placeId)?.category === "Food";
   for (const [index, day] of days.entries()) {
-    if (place.eventDate && place.eventDate !== day.date) continue;
+    if (!placeFitsDay(place, day.date)) continue;
     const acts = day.activities;
     const originalKm = routeKm(acts, lookup);
     const stop: Activity = {
@@ -316,10 +317,7 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
       };
       const ranked = [...remaining].sort((a, b) => cost(a) - cost(b));
       const pick = ranked.find(({ place }) => {
-        if (
-          (place.category === "Food" && here?.category === "Food") ||
-          (place.eventDate && place.eventDate !== date)
-        )
+        if ((place.category === "Food" && here?.category === "Food") || !placeFitsDay(place, date))
           return false;
         const travel = here ? travelMinutes(here, place, input.mode) : 0;
         const start = Math.max(t + travel, place.open * 60);
@@ -335,7 +333,7 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
         here &&
         d + 1 < n &&
         distanceKm(here, pick.place) > NEIGHBORHOOD_GAP_KM &&
-        !remaining.some((x) => x.place.eventDate === date)
+        !remaining.some((x) => hasSpecificDates(x.place) && placeFitsDay(x.place, date))
       )
         break;
       const travel = here ? travelMinutes(here, pick.place, input.mode) : 0;
@@ -361,8 +359,8 @@ function buildItinerary(input: GenerateInput, groupNearby: boolean): GenerateRes
     .filter(({ place }) => !retryPlace(days, place, input, cap))
     .map(({ place }) => ({
       placeId: place.id,
-      reason: place.eventDate
-        ? `This pop-up is only available on ${place.eventDate}. Check your dates and schedule.`
+      reason: hasSpecificDates(place)
+        ? `This experience is only available during ${availabilityDatesLabel(place)}. Check your dates and schedule.`
         : place.category === "Food"
           ? "No available time found with another stop between food venues."
           : place.close - place.open < place.duration / 60
@@ -407,7 +405,7 @@ export function findStopSlot(
 ) {
   const acts = day.activities;
   if (
-    (place.eventDate && place.eventDate !== day.date) ||
+    !placeFitsDay(place, day.date) ||
     acts.some(
       (a) =>
         a.placeId && sameStop(a.placeId, place.id, (id) => (id === place.id ? place : lookup(id))),
@@ -523,7 +521,7 @@ export function replanDay(
       const a = acts.find((x) => x.id === action.activityId);
       const from = ctx.lookup(a?.placeId ?? "");
       const to = ctx.lookup(action.placeId);
-      if (a && to) {
+      if (a && to && placeFitsDay(to, day.date)) {
         delete a.costOverride;
         a.placeId = to.id;
         a.id = `${to.id}-swap-${acts.length}`;
@@ -539,7 +537,9 @@ export function replanDay(
         if (a.status !== "pending" || a.kind !== "place" || !p || isIndoor(p)) continue;
         const alt = findAlternatives(
           p,
-          action.candidates.map(ctx.lookup).filter((x): x is Place => !!x && !used.has(x.id)),
+          action.candidates
+            .map(ctx.lookup)
+            .filter((x): x is Place => !!x && !used.has(x.id) && placeFitsDay(x, day.date)),
           { indoorOnly: true },
         )[0];
         if (alt) {

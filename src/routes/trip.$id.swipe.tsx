@@ -1,3 +1,4 @@
+import { TRIP_PLANNING_STEPS } from "@/lib/trip-status";
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { PartyPopper, Heart, Shell } from "lucide-react";
@@ -24,13 +25,18 @@ function Swipe() {
   const [visible, setVisible] = useState<Rec[]>([]);
   const trip = getTrip(id);
   const bucketIds = useMemo(() => new Set(state.bucket.map((b) => b.refId)), [state.bucket]);
-  const { places, loading } = useCityPlaces(trip?.cityId, trip, { enrich: true });
+  const { places, loading, checkingTrends, trendUnavailable, trendMessage, retryTrends, ai } =
+    useCityPlaces(trip?.cityId, trip, {
+      enrich: true,
+    });
   const ranked = useMemo(
     () => (trip ? recommend(trip, bucketIds, state.taste, places) : []),
     [trip, bucketIds, state.taste, places],
   );
-  // Freeze only the two cards already on screen. Taste updates still reorder the rest.
-  const recs = visible.filter((card) => ranked.some((r) => r.place.id === card.place.id));
+  // Keep the active card steady while new trend results can reorder the upcoming card.
+  const recs = visible
+    .slice(0, 1)
+    .filter((card) => ranked.some((r) => r.place.id === card.place.id));
   for (const card of ranked) {
     if (recs.length === 2) break;
     if (!recs.some((r) => r.place.id === card.place.id)) recs.push(card);
@@ -86,16 +92,34 @@ function Swipe() {
           </span>
         }
       />
-      <Steps current={2} total={3} labels={["Must-visit places", "Discover more", "Review"]} />
+      <Steps current={8} total={TRIP_PLANNING_STEPS.length} labels={TRIP_PLANNING_STEPS} />
+      {checkingTrends && recs.length > 0 && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Checking seasonal attractions, cafés and recent traveler favorites…
+        </p>
+      )}
+      {trendUnavailable && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {trendMessage ||
+            "No recent trend evidence matched. Showing general recommendations instead."}
+          {ai && (
+            <button onClick={retryTrends} className="ml-2 underline">
+              Try again
+            </button>
+          )}
+        </p>
+      )}
       <div className="relative mt-5">
         <Burst trigger={burst} />
-        {loading && !recs.length ? (
+        {(loading || checkingTrends) && !recs.length ? (
           <div className="mx-auto flex h-[min(66svh,560px)] max-w-sm flex-col items-center justify-center gap-3 rounded-[2rem] bg-card/70 text-center shadow-soft">
             <span className="bob flex h-16 w-16 items-center justify-center rounded-full bg-primary-soft text-primary">
               <Shell className="h-8 w-8" />
             </span>
             <p className="font-display text-xl font-semibold">Finding places you'll love…</p>
-            <p className="text-sm text-muted-foreground">Gathering sights, eats & hidden gems</p>
+            <p className="text-sm text-muted-foreground">
+              {checkingTrends ? "Checking recent trend coverage…" : "Finding mapped visitor places"}
+            </p>
           </div>
         ) : recs.length ? (
           <SwipeDeck recs={recs} onDecide={decide} onUndo={undo} canUndo={history.length > 0} />

@@ -1,3 +1,4 @@
+import { placeFitsDay } from "@/lib/web-trends";
 import { fmtMiles } from "@/lib/units";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -123,7 +124,7 @@ function Assistant() {
       [...day.activities].reverse().find((a) => a.status === "done" && a.placeId)?.placeId,
     ) ?? currentPlace;
   const inTrip = new Set(trip.days.flatMap((d) => d.activities.map((a) => a.placeId)));
-  const candidates = cityPlacesList.filter((p) => !inTrip.has(p.id));
+  const candidates = cityPlacesList.filter((p) => !inTrip.has(p.id) && placeFitsDay(p, day.date));
   const closedAlts = currentPlace
     ? findAlternatives(
         currentPlace,

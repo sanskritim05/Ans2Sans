@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, afterAll, beforeEach, afterEach, expect, it, vi } from "vitest";
 import { emptyState, newDraftTrip, StoreProvider } from "@/lib/store";
 import { suggestMode } from "@/services/routing";
@@ -174,17 +174,17 @@ it("creates a new trip, resumes it from My Trips, and reaches the optional must-
   fireEvent.click(advance());
   fireEvent.click(screen.getByRole("link", { name: "Exit to My Trips" }));
   fireEvent.click(await screen.findByRole("link", { name: "Continue Planning" }));
-  expect(await screen.findByText(/Step 3 of 6/)).toBeInTheDocument();
+  expect(await screen.findByText(/Step 3 of 9/)).toBeInTheDocument();
   for (const step of ["Travelers", "Interests", "Preferences"]) {
     fireEvent.click(advance());
-    expect(screen.getByText(new RegExp("of 6 · " + step))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp("of 9 · " + step))).toBeInTheDocument();
   }
   const travelOption = (name: RegExp) => screen.getByRole("button", { name });
   for (const label of [/Walking/, /Public transit/, /Car or taxi/]) {
     expect(travelOption(label)).toHaveAttribute("aria-pressed", "true");
   }
   const defaultMode = () =>
-    screen.getByRole("combobox", { name: "Default for travel times and costs" });
+    screen.getByRole("combobox", { name: "Main transport for itinerary estimates" });
   fireEvent.change(defaultMode(), { target: { value: "drive" } });
   fireEvent.click(travelOption(/Walking/));
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -1619,7 +1619,7 @@ it("decorates one scrapbook page and keeps personal uploads separate from visits
     fireEvent.change(screen.getByLabelText("Upload a sticker"), { target: { files: [file] } });
     await screen.findByRole("button", { name: "Select ticket.png" });
     expect(compress).toHaveBeenCalledWith(file, 600, "image/png");
-    expect(cover().pieces.at(-1).src).toBe("/api/photos/ticket");
+    await waitFor(() => expect(cover().pieces.at(-1).src).toBe("/api/photos/ticket"));
     expect(read().trips[0].photos).toEqual(trip.photos);
     click("Next page");
     expect(screen.queryByRole("button", { name: "Select ticket.png" })).toBeNull();
@@ -2005,4 +2005,115 @@ it("reviews a scanned receipt, splits it and settles up without changing spendin
   expect(screen.getByText(/Lee owes you/)).toHaveTextContent("$15.25");
   expect(read().trips[0].expenses).toEqual([]);
   vi.doUnmock("@/lib/scan-receipt");
+});
+
+it("starts a local guest planning session without registering", async () => {
+  visit("/welcome");
+  fireEvent.click(await screen.findByRole("button", { name: "Try as guest" }));
+  expect(await screen.findByRole("heading", { name: "Your next adventure" })).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem("ans2sans:v3")!).user.id).toBe("local");
+});
+
+it("saves private preparation items, toggles completion and removes tasks", async () => {
+  seedNYTrip();
+  visit("/trip/ny-trip/prepare");
+  const item = await screen.findByRole("checkbox", { name: "Confirm accommodation" });
+  fireEvent.click(item);
+  expect(item).toBeChecked();
+  fireEvent.change(screen.getByLabelText("New checklist item"), {
+    target: { value: "Pack camera" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getByRole("checkbox", { name: "Pack camera" })).toBeInTheDocument();
+  expect(
+    JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].preparation.some(
+      (p: { label: string }) => p.label === "Pack camera",
+    ),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Hide completed" }));
+  expect(screen.queryByRole("checkbox", { name: "Confirm accommodation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Remove Pack camera" }));
+  expect(screen.queryByRole("checkbox", { name: "Pack camera" })).toBeNull();
+});
+
+it("lets a traveler open a shared trip from My Trips using an invite link", async () => {
+  localStorage.setItem(
+    "ans2sans:v3",
+    JSON.stringify({
+      ...emptyState(),
+      user: { id: "local", name: "Traveler", email: "", avatar: null },
+    }),
+  );
+  visit("/trips");
+  fireEvent.click(await screen.findByRole("button", { name: "Join a trip" }));
+  const field = await screen.findByLabelText("Invite code or link");
+  fireEvent.change(field, { target: { value: "not an invite!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open invitation" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter the invite code");
+  fireEvent.change(field, { target: { value: "https://ans2sans.vercel.app/join/newyo-kwpp" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open invitation" }));
+  expect(await screen.findByRole("heading", { name: "You've been invited!" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Create account" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("NEWYO-KWPP"),
+  );
+});
+
+it("opens the trip actions menu without showing delete and duplicate controls on every card", async () => {
+  seedNYTrip();
+  visit("/trips");
+  expect(screen.queryByRole("button", { name: "Delete trip" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /More actions for/ }));
+  expect(screen.getByRole("button", { name: "Duplicate trip" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delete trip" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Prepare for trip" })).toHaveAttribute(
+    "href",
+    "/trip/ny-trip/prepare",
+  );
+});
+
+it("rebalances category sliders and saves exactly 100% with a free stay", async () => {
+  visit("/create-trip?tripId=test", 3);
+  fireEvent.click(await screen.findByText("Split by category (optional)"));
+  const get = (key: string) =>
+    screen.getByLabelText(`${key} budget percentage`) as HTMLInputElement;
+  const percentages = () =>
+    ["Accommodation", "Food", "Transportation", "Attractions"].map((key) => Number(get(key).value));
+  fireEvent.change(get("Food"), { target: { value: "50" } });
+  expect(percentages()).toEqual([27, 50, 10, 13]);
+  fireEvent.click(screen.getByRole("radio", { name: /Own place/ }));
+  expect(get("Accommodation")).toBeDisabled();
+  expect(percentages()[0]).toBe(0);
+  expect(percentages().reduce((a, b) => a + b, 0)).toBe(100);
+  fireEvent.change(get("Transportation"), { target: { value: "100" } });
+  expect(percentages()).toEqual([0, 0, 100, 0]);
+  fireEvent.click(screen.getByRole("button", { name: "Reset split" }));
+  expect(percentages()).toEqual([0, 42, 25, 33]);
+  fireEvent.click(screen.getByRole("radio", { name: /Hotel/ }));
+  expect(get("Accommodation")).toBeEnabled();
+  expect(percentages()[0]).toBe(40);
+  expect(percentages().reduce((a, b) => a + b, 0)).toBe(100);
+  expect(
+    Object.values(
+      JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].budgetSplit as Record<
+        string,
+        number
+      >,
+    ).reduce((a, b) => a + b, 0),
+  ).toBe(100);
+});
+
+it("offers the Trendy interest in trip planning and persists it", async () => {
+  visit("/create-trip?tripId=test", 5);
+  expect(
+    await screen.findByRole("heading", { name: "What makes a trip for you?" }),
+  ).toBeInTheDocument();
+  const trendy = screen.getByRole("button", { name: /Trendy/ });
+  fireEvent.click(trendy);
+  expect(trendy).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(advance());
+  expect(JSON.parse(localStorage.getItem("ans2sans:v3")!).trips[0].interests).toContain("Trendy");
+  expect(
+    screen.getByText(/itinerary uses|main transport|will use this option/i),
+  ).toBeInTheDocument();
 });

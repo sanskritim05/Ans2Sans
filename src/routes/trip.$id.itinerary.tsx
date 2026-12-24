@@ -1,5 +1,6 @@
 import { sameStop } from "@/lib/place-identity";
 import { addStops, bestSlot, slotReason, placement } from "@/lib/add-stop";
+import { placeFitsDay } from "@/lib/web-trends";
 import { hasPhoto } from "@/lib/checkins";
 import { FilmingBoard } from "@/components/app/FilmingBoard";
 import { DayMap } from "@/components/app/DayMap";
@@ -19,7 +20,6 @@ import {
   CheckCircle2,
   ChevronRight,
   CloudRain,
-  PencilLine,
   Plus,
   Trash2,
   Umbrella,
@@ -62,9 +62,6 @@ export const Route = createFileRoute("/trip/$id/itinerary")({
   head: () => seo("Itinerary", "Your day-by-day travel plan."),
   component: Itinerary,
 });
-
-const detailButton =
-  "tap flex min-w-0 flex-col gap-1 rounded-2xl px-3 py-3 text-sm hover:shadow-soft focus-visible:ring-2 focus-visible:ring-ring sm:px-4";
 
 function Itinerary() {
   const { id } = Route.useParams();
@@ -124,7 +121,7 @@ function Itinerary() {
       (id) => id && sameStop(id, place.id, (key) => (key === place.id ? place : getPlace(key))),
     );
   const addable = cityPlaces.filter(
-    (p) => !alreadyPlanned(p) && (!p.eventDate || p.eventDate === day?.date),
+    (p) => !alreadyPlanned(p) && (!day || placeFitsDay(p, day.date)),
   );
   const outdoorToday =
     day?.activities.filter(
@@ -307,70 +304,97 @@ function Itinerary() {
       <PageHeader
         title={trip.name || city?.name || "Itinerary"}
         subtitle={`${city?.name}, ${city?.country}`}
-        backTo="/trips"
-        action={
-          <Link
-            to="/create-trip"
-            search={{ tripId: id, step: 1 }}
-            className={pillButton({ variant: "outline", size: "sm" })}
-          >
-            <PencilLine className="h-4 w-4" />
-            Trip settings
-          </Link>
-        }
+        back={false}
       />
-      <div className="flex flex-wrap gap-2">
-        <Tag tone="blush">
-          <CalendarHeart className="h-3.5 w-3.5" />
-          {trip.startDate ? formatRange(trip.startDate, trip.endDate) : "No dates"}
-        </Tag>
-        <Tag tone="butter">
+      {city?.image && (
+        <div className="travel-hero relative mb-4 h-20 overflow-hidden rounded-3xl sm:h-40">
+          <img
+            src={city.image}
+            alt={city.name}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+          <p className="absolute bottom-3 left-4 text-sm font-bold text-white">
+            {trip.startDate ? formatRange(trip.startDate, trip.endDate) : "Dates not set"}
+          </p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {!city?.image && (
+          <Tag tone="blush">
+            <CalendarHeart className="size-3.5" />
+            {trip.startDate ? formatRange(trip.startDate, trip.endDate) : "No dates"}
+          </Tag>
+        )}
+        <span className="text-sm font-bold text-muted-foreground">
           {trip.days.length} {trip.days.length === 1 ? "day" : "days"}
-        </Tag>
+        </span>
         {trip.confirmed ? (
           <Tag tone="mint">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Confirmed
+            <CheckCircle2 className="size-3.5" /> Confirmed
           </Tag>
         ) : (
-          <Tag tone="sand">Not confirmed yet</Tag>
+          <Tag tone="sand">Draft itinerary</Tag>
         )}
+        <p className="ml-auto flex items-center gap-1 text-xs font-bold text-muted-foreground">
+          <Check className="size-3.5" /> Saved automatically
+        </p>
       </div>
-      <nav aria-label="Trip details" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
+      <div className="mt-3 grid grid-cols-2 gap-2">
         <Link
           to="/trip/$id/budget"
           params={{ id }}
-          className={cn(detailButton, over ? "bg-peach" : "bg-sea-soft")}
-        >
-          <span className="flex items-center gap-2 font-bold">
-            <Wallet className="size-4" /> Budget
-            <ChevronRight className="ml-auto size-4" />
-          </span>
-          <span className="text-xs font-semibold sm:text-sm">
-            {money(estTotal, trip.currency)} est. of {money(trip.budget, trip.currency)}
-          </span>
-          {over && (
-            <span className="text-xs font-bold text-primary-strong">
-              {money(estTotal - trip.budget, trip.currency)} over budget
-            </span>
+          className={cn(
+            "flex min-w-0 items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2.5 hover:bg-secondary",
+            over && "border-primary/30",
           )}
-        </Link>
-        <Link to="/trip/$id/group" params={{ id }} className={cn(detailButton, "bg-lilac")}>
-          <span className="flex items-center gap-2 font-bold">
-            <Users className="size-4" />{" "}
-            {trip.group?.shared
-              ? "Group planning"
-              : trip.group
-                ? "Group · Invite friends"
-                : "Invite friends"}
-            <ChevronRight className="ml-auto size-4" />
+        >
+          <Wallet className="size-4 shrink-0 text-sea-strong" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold">Budget</span>
+            <span className="block text-xs text-muted-foreground">
+              {money(estTotal, trip.currency)} est. of {money(trip.budget, trip.currency)}
+            </span>
+            {over && (
+              <span className="block text-xs font-bold text-primary">
+                {money(estTotal - trip.budget, trip.currency)} over budget
+              </span>
+            )}
           </span>
-          <span className="text-xs font-semibold sm:text-sm">
-            {trip.travelers} {trip.travelers === 1 ? "traveler" : "travelers"}
-            {trip.group?.shared ? ` · ${trip.group.members.length} joined` : ""}
-          </span>
+          <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
         </Link>
-      </nav>
+        <Link
+          to="/trip/$id/group"
+          params={{ id }}
+          className="flex min-w-0 items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2.5 hover:bg-secondary"
+        >
+          <Users className="size-4 shrink-0 text-sea-strong" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold">
+              {trip.group ? "Group planning" : "Invite friends"}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {trip.travelers} {trip.travelers === 1 ? "traveler" : "travelers"}
+              {trip.group?.shared ? ` · ${trip.group.members.length} joined` : ""}
+            </span>
+          </span>
+          <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
+        </Link>
+      </div>
+      {trip.days.length > 0 && !(trip.confirmed && trip.status === "planned") && (
+        <div className="relative mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-primary-soft p-4">
+          <Burst trigger={burst} />
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">Ready to make it official?</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Review your days below. You can still edit after confirming.
+            </p>
+          </div>
+          <button onClick={confirm} className={pillButton({ size: "sm" })}>
+            <CheckCircle2 className="size-4" /> Confirm Trip
+          </button>
+        </div>
+      )}
 
       {!trip.days.length ? (
         <div className="mt-6">
@@ -386,8 +410,9 @@ function Itinerary() {
         </div>
       ) : (
         <>
+          <h2 className="mt-7 text-xl font-semibold">Your daily itinerary</h2>
           <div
-            className="no-scrollbar -mx-5 mt-6 flex gap-2 overflow-x-auto px-5 pb-2"
+            className="no-scrollbar -mx-5 mt-3 flex gap-2 overflow-x-auto px-5 pb-2"
             role="tablist"
           >
             {trip.days.map((d, i) => (
@@ -479,10 +504,11 @@ function Itinerary() {
                       setPlaceQuery("");
                       setAdding(true);
                     }}
-                    className={pillButton({ variant: "outline", size: "xs" })}
+                    className={pillButton({ variant: "soft", size: "sm" })}
+                    aria-label="Add"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Add
+                    Add a place
                   </button>
                   {trip.days.length > 1 && (
                     <button
@@ -611,21 +637,6 @@ function Itinerary() {
               </div>
             </div>
           )}
-          <div className="relative mt-6 flex items-center gap-3">
-            <Burst trigger={burst} />
-            <p className="flex items-center gap-1 text-xs font-bold text-muted-foreground">
-              <Check className="h-3.5 w-3.5" />
-              Saved automatically
-            </p>
-            <button
-              onClick={confirm}
-              disabled={trip.confirmed && trip.status === "planned"}
-              className={pillButton({ size: "lg", className: "flex-1" })}
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {trip.confirmed && trip.status === "planned" ? "Trip confirmed" : "Confirm Trip"}
-            </button>
-          </div>
         </>
       )}
 

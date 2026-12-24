@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { BookHeart, Cloud, CloudOff, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { TripLink } from "@/components/app/cards";
@@ -6,10 +6,11 @@ import { getCity } from "@/data/registry";
 import { formatRange } from "@/lib/dates";
 import { isScrapbookReleased } from "@/lib/trip-status";
 import { logOutFn, updateProfileFn } from "@/server/fns";
+import { InstallApp } from "@/components/app/InstallApp";
 import { Avatar } from "@/components/app/Nav";
 import { PrefsEditor } from "@/components/app/PrefsEditor";
 import { Card, Field, Page, PageHeader, Toggle, inputCls, pillButton } from "@/components/app/ui";
-import { useApp } from "@/lib/store";
+import { useApp, emptyState } from "@/lib/store";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/profile")({
@@ -24,6 +25,7 @@ function Profile() {
   );
   const navigate = useNavigate();
   const u = state.user;
+  const guest = u?.id === "local";
   const s = state.settings;
   const setS = <K extends keyof typeof s>(k: K, v: (typeof s)[K]) =>
     setState((x) => ({ ...x, settings: { ...x.settings, [k]: v } }));
@@ -41,6 +43,7 @@ function Profile() {
                 setState((x) => ({ ...x, user: x.user && { ...x.user, name: e.target.value } }))
               }
               onBlur={(e) =>
+                !guest &&
                 void updateProfileFn({ data: { name: e.target.value } }).catch(() => undefined)
               }
             />
@@ -53,7 +56,11 @@ function Profile() {
               ) : (
                 <CloudOff className="h-3.5 w-3.5" />
               )}
-              {online ? "Synced to your account" : "Offline, saved on this device"}
+              {guest
+                ? "Guest · saved on this device"
+                : online
+                  ? "Connected to your account"
+                  : "Offline, saved on this device"}
             </span>
             <span className="flex items-center gap-1">
               <Sparkles className="h-3.5 w-3.5 text-primary" />
@@ -62,6 +69,26 @@ function Profile() {
           </p>
         </div>
       </Card>
+      {guest && (
+        <Card className="mt-4">
+          <h2 className="text-xl font-bold">Make your trips yours, everywhere.</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Create a new account to keep your guest trips and sync across devices. You'll also be
+            able to invite friends.
+          </p>
+          <Link
+            to="/auth"
+            search={{ mode: "signup" }}
+            className={pillButton({ className: "mt-4" })}
+          >
+            Create a free account
+          </Link>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Signing in to an existing account does not merge guest trips.
+          </p>
+        </Card>
+      )}
+      <InstallApp />
       <Card className="mt-4">
         <fieldset>
           <legend className="font-bold">Temperature unit</legend>
@@ -141,18 +168,20 @@ function Profile() {
       <button
         className={pillButton({ variant: "danger", size: "lg", className: "mt-8 w-full" })}
         onClick={async () => {
-          await logOutFn().catch(() => undefined);
+          if (guest && !window.confirm("Exit guest mode and delete locally saved guest trips?"))
+            return;
+          if (!guest) await logOutFn().catch(() => undefined);
           try {
             localStorage.removeItem("ans2sans:v3");
           } catch {
             /* ignore */
           }
-          setState((x) => ({ ...x, user: null }));
+          setState(() => emptyState());
           toast("Logged out. See you soon!");
           void navigate({ to: "/welcome" });
         }}
       >
-        Log out
+        {guest ? "Exit guest mode" : "Log out"}
       </button>
     </Page>
   );

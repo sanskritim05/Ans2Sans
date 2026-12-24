@@ -65,6 +65,25 @@ function Group() {
       </Page>
     );
 
+  if (state.user?.id === "local")
+    return (
+      <Page>
+        <PageHeader title="Plan together" subtitle={trip.name} />
+        <EmptyState
+          icon={<Users className="size-6" />}
+          title="Invite friends with a free account"
+          body="Your guest plan stays on this device. Create an account to keep it and share your trip with friends."
+        >
+          <Link
+            to="/auth"
+            search={{ mode: "signup", next: `/trip/${id}/group` }}
+            className={pillButton()}
+          >
+            Create account
+          </Link>
+        </EmptyState>
+      </Page>
+    );
   const g = trip.group;
   const userId = state.user?.id;
   const canShare = !!userId && userId !== "local" && online;
@@ -218,6 +237,7 @@ function Group() {
   return (
     <Page>
       <PageHeader
+        back={false}
         title="Group trip"
         subtitle={`${trip.name} · ${trip.travelers} traveler${trip.travelers === 1 ? "" : "s"}`}
       />
@@ -233,7 +253,9 @@ function Group() {
             <p className="mt-1 text-sm">
               Anyone with this link can sign in and join. Send it only to your travel group.
             </p>
-            <p className="mt-1 break-all text-xs text-muted-foreground">{link}</p>
+            <p className="mt-2 text-sm font-bold">
+              Invite code: <span className="tracking-wide">{g.inviteCode}</span>
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => void copy()} className={pillButton({ size: "sm" })}>
                 <Copy className="h-4 w-4" /> Copy invite link
@@ -255,7 +277,7 @@ function Group() {
                     .then(() => toast("Up to date"))
                     .catch(() => toast.error("Couldn’t sync. Try again."))
                 }
-                className={pillButton({ variant: "outline", size: "sm" })}
+                className={pillButton({ variant: "ghost", size: "sm" })}
               >
                 <RefreshCw className="h-4 w-4" />
                 Sync now
@@ -326,40 +348,6 @@ function Group() {
         )}
       </section>
 
-      <Card className="mt-5 space-y-3">
-        <h2 className="text-xl font-semibold">How to plan together</h2>
-        <ol className="space-y-3 text-sm">
-          {[
-            [
-              "Suggest a place",
-              "Anyone can suggest a stop below. Your suggestion starts with your yes vote.",
-            ],
-            [
-              "Vote together",
-              "Votes are visible to everyone. You can change yours until a place is added. More yes than no votes qualifies it. Ties stay open.",
-            ],
-            [
-              isOrganizer ? "Add approved places" : "The organizer adds the picks",
-              trip.days.length
-                ? "New stops go into open slots. If one won’t fit, check Not in the plan on the itinerary."
-                : "Approved places go into the list for your first itinerary.",
-            ],
-          ].map(([title, body], i) => (
-            <li key={title} className="flex items-start gap-3">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-bold text-primary-strong">
-                {i + 1}
-              </span>
-              <div>
-                <p className="font-bold">{title}</p>
-                <p className="text-muted-foreground">{body}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <p className="border-t pt-3 text-sm">
-          Direct itinerary edits skip voting and apply to everyone.
-        </p>
-      </Card>
       <section className="mt-6">
         <div className="mb-3 flex flex-wrap gap-2 items-center justify-between">
           <h2 className="text-xl font-semibold">Suggestions & votes</h2>
@@ -472,6 +460,40 @@ function Group() {
         )}
       </section>
 
+      <details className="mt-5 space-y-3 rounded-2xl border bg-card p-4">
+        <summary className="cursor-pointer font-bold">How to plan together</summary>
+        <ol className="space-y-3 text-sm">
+          {[
+            [
+              "Suggest a place",
+              "Anyone can suggest a stop below. Your suggestion starts with your yes vote.",
+            ],
+            [
+              "Vote together",
+              "Votes are visible to everyone. You can change yours until a place is added. More yes than no votes qualifies it. Ties stay open.",
+            ],
+            [
+              isOrganizer ? "Add approved places" : "The organizer adds the picks",
+              trip.days.length
+                ? "New stops go into open slots. If one won’t fit, check Not in the plan on the itinerary."
+                : "Approved places go into the list for your first itinerary.",
+            ],
+          ].map(([title, body], i) => (
+            <li key={title} className="flex items-start gap-3">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-bold text-primary-strong">
+                {i + 1}
+              </span>
+              <div>
+                <p className="font-bold">{title}</p>
+                <p className="text-muted-foreground">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="border-t pt-3 text-sm">
+          Direct itinerary edits skip voting and apply to everyone.
+        </p>
+      </details>
       <div className="mt-6 flex flex-wrap gap-2">
         {trip.days.length > 0 && (
           <Link
