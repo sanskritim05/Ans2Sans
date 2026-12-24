@@ -4,4 +4,4 @@ Ans2Sans is a travel planner for solo trips and group adventures. Swipe through 
 
 ## Tech stack
 
-Built with React, TypeScript, TanStack Start, and Tailwind CSS. Uses Supabase (PostgreSQL) for storage, Groq and Tavily for optional travel research, and Vercel for hosting.
+Built with React, TypeScript, TanStack Start, and Tailwind CSS. Uses Supabase (PostgreSQL) for storage, Groq and Tavily for optional travel research, and Vercel for hosting. 
