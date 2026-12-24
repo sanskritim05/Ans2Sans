@@ -2,7 +2,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Compass, Plane, Users } from "lucide-react";
 import { Brand } from "@/components/app/Brand";
 import { FlightTrail } from "@/components/app/FlightTrail";
-import hero from "@/assets/hero.jpg";
 import { NotificationBell } from "@/components/app/NotificationBell";
 import { Avatar } from "@/components/app/Nav";
 import { TripCard } from "@/components/app/cards";
@@ -91,32 +90,20 @@ function Home() {
           </div>
         </section>
       ) : (
-        <section className="travel-hero relative grid overflow-hidden rounded-[2rem] bg-sea-strong text-white shadow-lift md:grid-cols-[1.1fr_1fr]">
+        <section className="travel-gradient relative overflow-hidden rounded-[2rem] text-sea-strong shadow-lift">
           <div className="relative z-10 p-5 sm:p-10 lg:p-12">
             <h2 className="text-[clamp(2.7rem,5.1vw,4.8rem)] font-medium leading-[1.05] tracking-tight">
-              Where to <em className="text-[#f9dcb5]">next?</em>
+              Where to <em className="text-primary">next?</em>
             </h2>
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/90 sm:text-base">
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground sm:text-base">
               Choose a destination and we'll help you build a trip around your dates, interests and
               budget.
             </p>
-            <Link
-              to="/create-trip"
-              className="tap mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-bold text-sea-strong shadow-soft hover:bg-white/90"
-            >
+            <Link to="/create-trip" className={pillButton({ className: "mt-6" })}>
               <Plane className="size-4" /> Plan a new trip <ArrowRight className="size-4" />
             </Link>
-            <FlightTrail className="pointer-events-none absolute bottom-2 right-2 hidden h-16 w-28 text-white/35 xl:block" />
           </div>
-          <div className="relative min-h-[106px] sm:min-h-[146px] overflow-hidden md:min-h-full">
-            <img
-              src={hero}
-              alt="Balloons floating across a sunrise sky"
-              fetchPriority="high"
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/15 to-transparent md:bg-gradient-to-r md:from-sea-strong/35 md:to-transparent" />
-          </div>
+          <FlightTrail className="absolute bottom-8 right-[6%] hidden w-1/3 text-sea/60 md:block" />
         </section>
       )}
 
